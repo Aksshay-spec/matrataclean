@@ -1,0 +1,17 @@
+-- AlterTable
+ALTER TABLE "Donor" ADD COLUMN     "bodyBuilt" TEXT,
+ADD COLUMN     "clinicAddress" TEXT,
+ADD COLUMN     "clinicName" TEXT,
+ADD COLUMN     "clinicRegistrationNo" TEXT,
+ADD COLUMN     "consultationDate" TIMESTAMP(3),
+ADD COLUMN     "counsellorName" TEXT,
+ADD COLUMN     "doctorName" TEXT,
+ADD COLUMN     "eyeColour" TEXT,
+ADD COLUMN     "formFiledBy" TEXT,
+ADD COLUMN     "hairColour" TEXT,
+ADD COLUMN     "height" TEXT,
+ADD COLUMN     "numberOfChildren" TEXT,
+ADD COLUMN     "recruitmentDate" TIMESTAMP(3),
+ADD COLUMN     "skinTone" TEXT,
+ADD COLUMN     "supplyDate" TIMESTAMP(3),
+ADD COLUMN     "weight" TEXT;

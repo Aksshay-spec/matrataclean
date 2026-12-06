@@ -1,0 +1,9 @@
+// server/shared/logger/events/bank.events.ts
+
+export const BANK_EVENTS = {
+  CREATE_BANK: "BANK_CREATE",
+  UPDATE_BANK: "BANK_UPDATE",
+  DELETE_BANK: "BANK_DELETE",
+  DUPLICATE_CONTACT: "BANK_DUPLICATE_CONTACT",
+  ASSIGN_DONORS: "BANK_ASSIGN_DONORS",
+};

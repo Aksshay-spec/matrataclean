@@ -1,0 +1,736 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+    provider = "postgresql"
+}
+
+model User {
+  id            String         @id @default(uuid())
+  displayCode   String         @unique
+  name          String
+  email         String?        @unique
+  phoneNumber   String?        @unique
+  passwordHash  String?
+  role          UserRole
+  isActive      Boolean        @default(true)
+  mustResetPassword Boolean    @default(true)
+  address       String?
+  state         String?
+  city          String?
+
+  // NEW — only meaningful when role === BANK. Images uploaded on the
+  // "Add Bank" form (stored on ImageKit). The fileIds let us delete the old
+  // copy when a new one is uploaded.
+  signatureUrl     String?
+  signatureFileId  String?
+  stampUrl         String?
+  stampFileId      String?
+
+  lastLoginAt   DateTime?
+
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  // NEW — who created this account (Admin creating an Agent/Sub-Agent,
+  // or an Agent creating a Sub-Agent under them). Nullable for existing
+  // rows and for self-registered accounts.
+  createdById   String?
+  createdBy     User?          @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdUsers  User[]         @relation("UserCreatedBy")
+
+  // Relations
+  center         Center?
+  refreshTokens  RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  subAgentBusinessRule   SubAgentBusinessRule?
+  subAgentBankDetails     SubAgentBankDetails[]
+  createdDonors          Donor[]                @relation("DonorCreatedBy")
+  subAgentAssignments    DonorRequestSubAgent[]  @relation("SubAgentAssignments")
+  claimedDonors          Donor[]                @relation("DonorClaimedByAgent")
+  // NEW — donors that belong to this user when role === BANK
+  bankDonors             Donor[]                @relation("DonorBank")
+  // NEW — donor requests that belong to this user when role === BANK
+  bankRequests           DonorRequest[]         @relation("DonorRequestBank")
+  subAgentAddedDonors  SubAgentDonor[]  @relation("SubAgentDonorCreatedBy")
+  requestStatusChanges RequestHistory[] @relation("RequestHistoryChangedBy")
+
+  // NEW — the Agent a Sub-Agent has been permanently placed under. Only
+  // ever meaningful when role === SUB_AGENT. This is intentionally a
+  // separate field from `createdById` above: `createdById` is just an
+  // audit trail of who created the account (which may be an Admin, via
+  // /inhouse-members), while `assignedAgentId` is the actual "belongs
+  // to this Agent" relationship used everywhere an Agent's own
+  // Sub-Agent list is read.
+  //
+  // Set automatically, at creation, to the Agent's own id when an Agent
+  // creates a Sub-Agent themselves (POST /api/agent/sub-agents — see
+  // inhouseMember.service.ts's createMember). Set explicitly by an
+  // Admin, after the fact, for Sub-Agents Admin created directly via
+  // /inhouse-members (see assignSubAgent.service.ts). Once set, it is
+  // deliberately never reassigned to a different Agent again — a
+  // Sub-Agent can only ever belong to one Agent for its whole lifetime.
+  assignedAgentId   String?
+  assignedAgent     User?  @relation("SubAgentAssignedAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  assignedSubAgents User[] @relation("SubAgentAssignedAgent")
+
+  // NEW — which Bank (a User with role BANK) this Agent / Sub-Agent belongs
+  // to. NULL = Matrata's own member (the admin account). Drives the admin
+  // bank switcher on /inhouse-members. Only meaningful for AGENT / SUB_AGENT.
+  bankId            String?
+  bank              User?  @relation("MemberBank", fields: [bankId], references: [id], onDelete: SetNull)
+  bankMembers       User[] @relation("MemberBank")
+
+  @@index([createdById])
+  @@index([assignedAgentId])
+  @@index([bankId])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  isRevoked Boolean  @default(false)
+  updatedAt DateTime @default(now()) @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  // SHA-256 of the token that was e-mailed. The raw token is never stored.
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Center {
+  id               String            @id @default(uuid())
+  displayCode      String            @unique
+  centerName       String
+  doctorName       String?
+  counsellorName   String?
+  contactPerson    String?
+  mobileNumber     String?
+  email            String?
+  address          String?
+  city             String?
+  state            String?
+  status           CenterStatus      @default(PENDING)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  // Relations
+  userId           String            @unique
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessRule     BusinessRule?
+  requests         DonorRequest[]
+  donors           Donor[]           // donors added by this center
+  documentRequests DocumentRequest[]
+  subAgentDonors   SubAgentDonor[]
+}
+
+model BusinessRule {
+  id                    String   @id @default(uuid())
+  centerId              String   @unique
+  center                Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  creditLimit           Decimal? @db.Decimal(12,2)
+  tcs                   Decimal? @db.Decimal(5,2)
+  costPerDonor          Decimal? @db.Decimal(12,2)
+  costPerDonorDocument  Decimal? @db.Decimal(12,2)
+  agreedPriceIncludesPolicy Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Donor {
+  id                String               @id
+  displayCode       String               @unique
+  fullName          String
+  aadhaarNumber     String               @unique
+  status            DonorStatus          @default(PENDING)
+
+  photoUrl          String?
+
+  spouseName        String?
+  dateOfBirth       DateTime?
+  maritalStatus     String?
+  religion          String?
+  qualification     String?
+  occupation        String?
+  monthlyIncome     Int?
+
+  mobileNumber      String?
+  email             String?
+  address           String?
+  city              String?
+  state             String?
+
+  height            String?
+  weight            String?
+  bodyBuilt         String?
+  hairColour        String?
+  eyeColour         String?
+  skinTone          String?
+  numberOfChildren  String?   // total = numberOfBoys + numberOfGirls (kept for backwards compatibility)
+  numberOfBoys      Int?
+  numberOfGirls     Int?
+
+  doctorName           String?
+  counsellorName       String?
+  clinicName           String?
+  clinicAddress        String?
+  clinicRegistrationNo String?
+  consultationDate     DateTime?
+  recruitmentDate      DateTime?
+  supplyDate           DateTime?
+  formFiledBy          String?
+
+  placeOfBirth         String?
+  spouseEducation      String?
+  spouseOccupation     String?
+  isSpouseNominee      Boolean              @default(false)
+
+  // Nominee details captured on the donor form. These pre-fill the Admin
+  // "Pay Policy Charge" nominee form (policy-payments/:id/pay), where they
+  // stay editable. Same shapes as DocumentRequest.policyNominee* below.
+  nomineeName          String?
+  nomineeRelation      String?
+  nomineeDob           String?              // "YYYY-MM-DD"
+  nomineeGender        String?              // "Male" | "Female" | "Other"
+  nomineePinCode       String?              // permanent-address PIN (6 digits)
+
+  numberOfDeliveries   Int?
+  numberOfAbortions    Int?
+  menstrualHistory     String?
+  contraceptiveHistory String?
+
+  recruiterName            String?
+  artClinicRegistrationNo  String?
+  receiptNumber            String?
+
+  centerId          String?
+
+  // NEW — which Bank (Sub-Admin) this donor belongs to. NULL = Matrata's
+  // own data (the admin account). Drives the admin dashboard's bank switcher.
+  bankId            String?
+  bank              User?                @relation("DonorBank", fields: [bankId], references: [id], onDelete: SetNull)
+
+  createdById       String?
+  createdByRole     UserRole?
+  creator           User?                @relation("DonorCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+sourceRequestId   String?
+  sourceRequest     DonorRequest?        @relation("DonorAddedForRequest", fields: [sourceRequestId], references: [id], onDelete: SetNull)
+
+  updatedById       String?
+  claimedByAgentId  String?
+  claimedAt         DateTime?
+  claimedByAgent    User?                @relation("DonorClaimedByAgent", fields: [claimedByAgentId], references: [id], onDelete: SetNull)
+
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  center            Center?              @relation(fields: [centerId], references: [id])
+  assignments       DonorAssignment[]
+  documentDetails   DonorDocument?
+  medicalDetails    DonorMedical?
+  statusHistory     DonorStatusHistory[]
+  documentRequests  DocumentRequest[]
+  requests          DonorRequest[] 
+
+  @@index([centerId])
+  @@index([bankId])
+  @@index([createdById])
+  @@index([claimedByAgentId])
+}
+
+model DonorMedical {
+  id                   String   @id @default(uuid())
+  donorId              String   @unique
+  hivStatus            String?
+  hbsAgStatus          String?
+  hcvStatus            String?
+  vdrlStatus           String?
+  bloodGroup           String?
+  hemoglobin           String?
+  medicalHistory       String?
+  familyMedicalHistory String?
+  pulse                Int?
+  bloodPressure        String?
+  temperature          Float?
+
+  childAbnormalityHistory   String?
+  bloodTransfusionHistory   String?
+  substanceAbuseHistory     String?
+  geneticAbnormalityHistory String?
+
+  totalRBCCountDone            Boolean @default(false)
+  totalWBCCountDone            Boolean @default(false)
+  differentialWBCCountDone     Boolean @default(false)
+  plateletCountDone            Boolean @default(false)
+  peripheralSmearDone          Boolean @default(false)
+  randomBloodSugarDone         Boolean @default(false)
+  bloodUreaDone                Boolean @default(false)
+  serumCreatinineDone          Boolean @default(false)
+  sgptDone                     Boolean @default(false)
+  urineExaminationDone         Boolean @default(false)
+  hemoglobinA2ThalassemiaDone  Boolean @default(false)
+  stdTestDone                  Boolean @default(false)
+  otherSpecificTestsDone       Boolean @default(false)
+
+  respiratorySystemDone        Boolean @default(false)
+  cardiovascularSystemDone     Boolean @default(false)
+  perAbdominalExaminationDone  Boolean @default(false)
+  otherSystemExaminationDone   Boolean @default(false)
+
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  donor                Donor    @relation(fields: [donorId], references: [id], onDelete: Cascade)
+}
+
+model DonorDocument {
+  id                     String   @id @default(uuid())
+  donorId                String   @unique
+  consentFormNumber      String?
+  consentGiven            Boolean  @default(false)
+  declarationSigned      Boolean  @default(false)
+  aadhaarAttached        Boolean  @default(false)
+  medicalReportsAttached Boolean  @default(false)
+  remarks                String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  healthReports          String?
+  donor                  Donor    @relation(fields: [donorId], references: [id], onDelete: Cascade)
+}
+
+model DonorStatusHistory {
+  id          String       @id @default(uuid())
+  donorId     String
+  oldStatus   DonorStatus?
+  newStatus   DonorStatus
+  remarks     String?
+  changedById String?
+  createdAt   DateTime     @default(now())
+  donor       Donor        @relation(fields: [donorId], references: [id], onDelete: Cascade)
+}
+
+model DonorRequest {
+  id            String            @id @default(uuid())
+  displayCode   String            @unique
+  centerId      String
+  requestedById String?
+  donorId       String?
+  status        RequestStatus     @default(REQUESTED)
+
+  bloodGroup    String?
+
+  remarks       String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  subAgentAssignments DonorRequestSubAgent[]
+
+  assignments   DonorAssignment[]
+  center        Center            @relation(fields: [centerId], references: [id])
+  donor         Donor?            @relation(fields: [donorId], references: [id])
+  history       RequestHistory[]
+
+donorsAddedForRequest Donor[]   @relation("DonorAddedForRequest")
+subAgentDonors  SubAgentDonor[]  @relation("SubAgentDonorsForRequest")
+
+  // FIXED — back-relation to the (at most one) DocumentRequest that was
+  // auto-created for this specific DonorRequest when it was marked
+  // PICKED_UP. See DocumentRequest.donorRequestId for why this had to be
+  // added: the old idempotency check only looked at donorId, so a donor
+  // who already had ANY DocumentRequest (e.g. from a previous, unrelated
+  // pickup cycle) silently blocked a brand new PICKED_UP request from
+  // ever generating its own unpaid invoice row.
+  documentRequest DocumentRequest?
+
+  // NEW — which Bank (Sub-Admin) this request belongs to. NULL = Matrata's
+  // own request. Drives the admin bank switcher on /admin/donor-requests.
+  bankId        String?
+  bank          User?             @relation("DonorRequestBank", fields: [bankId], references: [id], onDelete: SetNull)
+
+  @@index([donorId])
+  @@index([bankId])
+}
+
+// Join table: one row per (request, sub-agent) pair. A request can have
+// many rows (many sub-agents); a sub-agent can have many rows (many
+// requests). The @@unique guards against assigning the same sub-agent to
+// the same request twice.
+model DonorRequestSubAgent {
+  id           String   @id @default(uuid())
+  requestId    String
+  subAgentId   String
+  assignedById String?
+  assignedAt   DateTime @default(now())
+
+  request      DonorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  subAgent     User         @relation("SubAgentAssignments", fields: [subAgentId], references: [id])
+
+  @@unique([requestId, subAgentId])
+  @@index([requestId])
+  @@index([subAgentId])
+}
+
+model DonorAssignment {
+  id           String       @id @default(uuid())
+  requestId    String
+  donorId      String
+  assignedById String?
+  assignedAt   DateTime     @default(now())
+  donor        Donor        @relation(fields: [donorId], references: [id])
+  request      DonorRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+}
+
+model RequestHistory {
+  id          String         @id @default(uuid())
+  requestId   String
+  oldStatus   RequestStatus?
+  newStatus   RequestStatus
+  remarks     String?
+  changedById String?
+  createdAt   DateTime       @default(now())
+  request     DonorRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  changedBy   User?          @relation("RequestHistoryChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+  @@index([requestId])
+}
+
+model DocumentRequest {
+  id                    String                @id @default(uuid())
+  displayCode           String                @unique
+  centerId              String
+  donorId               String
+  requestedById         String?
+
+  // FIXED — links this DocumentRequest back to the specific DonorRequest
+  // that produced it (when auto-created on PICKED_UP). Nullable because
+  // DocumentRequests created via the center's manual "Request For
+  // Document" (Aadhaar lookup) flow aren't tied to any particular
+  // DonorRequest. @unique enforces at most one auto-created
+  // DocumentRequest per DonorRequest, and — critically — lets the
+  // PICKED_UP idempotency check in donorRequest.service.ts look up "does
+  // THIS request already have a document request" instead of "does this
+  // DONOR have ANY document request ever", which was the actual bug:
+  // a donor with an old, unrelated (possibly already-paid) DocumentRequest
+  // would silently block a brand new PICKED_UP request from ever getting
+  // its own unpaid invoice row on Bills & Invoices.
+  donorRequestId        String?               @unique
+
+  platformChargeAmount  Decimal?              @db.Decimal(12,2)
+  policyChargeAmount    Decimal?              @db.Decimal(12,2)
+  platformChargePaid    Boolean               @default(false)
+  policyChargePaid      Boolean               @default(false)
+
+  // NEW — set true when the center chooses "Use Credit Limit" on the
+  // new pre-payment gate page (DocumentPlatformChargeGate.tsx) instead
+  // of paying the platform charge directly via Cashfree. Payment is
+  // deferred (platformChargePaid stays false, status stays PENDING),
+  // but this row now counts against the center's BusinessRule.creditLimit.
+  // Drives the "Paid using credit" / "Under process" / "Upload Policy"
+  // display on the center's Donor Requests tab.
+  paidUsingCredit       Boolean               @default(false)
+
+  platformCfOrderId        String?
+  platformPaymentSessionId String?
+  policyCfOrderId          String?
+  policyPaymentSessionId   String?
+
+  policySource               PolicySource?
+  policyDocumentUrl          String?
+  policyDocumentFileId       String?
+  policyId                   String?
+  policyDocumentStatus       PolicyDocumentStatus?
+  policyDocumentRemarks      String?
+  policyDocumentUploadedAt   DateTime?
+  policyDocumentReviewedAt   DateTime?
+  policyDocumentReviewedById String?
+
+  safetreeInsuredPersonId    String?
+  healthPaymentLink          String?
+  lifePaymentLink            String?
+  safetreeProposalCreatedAt  DateTime?
+  safetreeLastError          String?
+
+  healthPolicyStatus         String?
+  healthPolicyNo             String?
+  healthPolicyStartDate      String?
+  healthPolicyEndDate        String?
+  healthPolicySumInsured     String?
+  healthPolicyPremium        String?
+  healthPolicyPdfUrl         String?
+
+  lifePolicyStatus           String?
+  lifePolicyNo               String?
+  lifePolicyStartDate        String?
+  lifePolicyEndDate          String?
+  lifePolicySumInsured       String?
+  lifePolicyPremium          String?
+  lifePolicyPdfUrl           String?
+
+  safetreeLastCheckedAt      DateTime?
+
+  // ─── Center-uploaded document — NEW ────────────────────────────────
+  // Powers /center/document-uploads: a place for the center to upload
+  // its own document per request (separate from the policy document
+  // above). Re-uploading deletes the old ImageKit file first (see
+  // imagekitService.deleteFile), so only one file is ever kept per
+  // request instead of accumulating one per upload attempt.
+  centerDocumentUrl          String?
+  centerDocumentFileId       String?
+  centerDocumentName         String?
+  centerDocumentUploadedAt   DateTime?
+
+  status                DocumentRequestStatus @default(PENDING)
+
+  // ─── Policy Charge (Admin-managed) — NEW ───────────────────────────
+  // Fully separate from everything above. This powers the Admin
+  // "Policy Payments" page + "Pay Policy Charge" nominee-form flow.
+  // It intentionally does NOT touch `status`/`platformChargePaid`
+  // above, so it can never interfere with the platform-charge ->
+  // COMPLETED transition driven by confirmPlatformCharge() /
+  // handleCashfreeWebhook() in requestDocument.service.ts. It reuses
+  // the existing `policyChargePaid` / `policyChargeAmount` columns
+  // above (which were unused) and adds its own status + nominee
+  // fields, read/written only by the new policyCharge module.
+  policyChargeStatus         DocumentRequestStatus @default(PENDING)
+  policyChargePaidAt         DateTime?
+  policyChargePaidById       String?
+  policyNomineeName          String?
+  policyNomineeRelation      String?
+  policyNomineeDob           String?
+  policyNomineeGender        String?
+  policyNomineePinCode       String?
+
+  // ─── Policy Charge — SafeTree integration (Admin-managed) — NEW ────
+  // Mirrors healthPolicy*/lifePolicy*/safetree* above, but populated by
+  // the admin Policy Payments flow (server/modules/policyCharge)
+  // instead of the center/platform SafeTree issuance flow above. Kept
+  // as fully separate columns so neither flow ever reads or writes the
+  // other's data, even for the same DocumentRequest row.
+  policyChargeSafetreeInsuredPersonId   String?
+  policyChargeHealthPaymentLink         String?
+  policyChargeLifePaymentLink           String?
+  policyChargeSafetreeProposalCreatedAt DateTime?
+  policyChargeSafetreeLastError         String?
+
+  policyChargeHealthPolicyStatus        String?
+  policyChargeHealthPolicyNo            String?
+  policyChargeHealthPolicyStartDate     String?
+  policyChargeHealthPolicyEndDate       String?
+  policyChargeHealthPolicySumInsured    String?
+  policyChargeHealthPolicyPremium       String?
+  policyChargeHealthPolicyPdfUrl        String?
+
+  policyChargeLifePolicyStatus          String?
+  policyChargeLifePolicyNo              String?
+  policyChargeLifePolicyStartDate       String?
+  policyChargeLifePolicyEndDate         String?
+  policyChargeLifePolicySumInsured      String?
+  policyChargeLifePolicyPremium         String?
+  policyChargeLifePolicyPdfUrl          String?
+
+  policyChargeSafetreeLastCheckedAt     DateTime?
+
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  center                Center                @relation(fields: [centerId], references: [id])
+  donor                 Donor                 @relation(fields: [donorId], references: [id])
+  donorRequest           DonorRequest?         @relation(fields: [donorRequestId], references: [id])
+  payments               Payment[]
+
+  @@index([centerId])
+  @@index([donorId])
+  @@index([donorRequestId])
+  @@index([platformCfOrderId])
+  @@index([policyCfOrderId])
+  @@index([policyDocumentStatus])
+  @@index([safetreeInsuredPersonId])
+  @@index([policyChargeStatus])
+  @@index([policyChargeSafetreeInsuredPersonId])
+}
+
+model SubAgentBusinessRule {
+  id                 String   @id @default(uuid())
+  subAgentId         String   @unique
+  commissionPerDonor Decimal? @db.Decimal(12,2)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  subAgent           User     @relation(fields: [subAgentId], references: [id], onDelete: Cascade)
+}
+
+model SubAgentDonor {
+  id            String   @id @default(uuid())
+  displayCode   String   @unique
+  fullName      String
+  aadhaarNumber String
+  mobileNumber  String?
+
+  // The request this donor was added against — centerId & bloodGroup
+  // are always derived server-side from this request, never trusted
+  // from the client payload.
+  requestId     String
+  request       DonorRequest @relation("SubAgentDonorsForRequest", fields: [requestId], references: [id], onDelete: Cascade)
+
+  centerId      String?
+  center        Center?  @relation(fields: [centerId], references: [id], onDelete: SetNull)
+
+  bloodGroup    String?
+
+  subAgentId    String
+  subAgent      User     @relation("SubAgentDonorCreatedBy", fields: [subAgentId], references: [id], onDelete: Cascade)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  callStatus            SubAgentDonorCallStatus?
+  callStatusUpdatedAt   DateTime?
+  callStatusUpdatedById String?
+
+  @@index([callStatus])
+
+  @@index([requestId])
+  @@index([centerId])
+  @@index([subAgentId])
+  @@index([aadhaarNumber])
+}
+
+model SubAgentBankDetails {
+  id                String   @id @default(uuid())
+  subAgentId        String
+
+  accountHolderName String?
+  bankName          String?
+  accountNumber     String?
+  ifscCode          String?
+  branchName        String?
+  upiId             String?
+
+  isSelected        Boolean  @default(false)
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  subAgent          User     @relation(fields: [subAgentId], references: [id], onDelete: Cascade)
+
+  @@index([subAgentId])
+}
+
+model Payment {
+  id                String          @id @default(uuid())
+  documentRequestId String
+  documentRequest    DocumentRequest @relation(fields: [documentRequestId], references: [id], onDelete: Cascade)
+
+  type              PaymentType
+  amount            Decimal         @db.Decimal(12,2)
+  cfOrderId         String?
+  paymentSessionId  String?
+  status            PaymentStatus   @default(INITIATED)
+
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  paidAt            DateTime?
+
+  @@index([documentRequestId])
+  @@index([cfOrderId])
+}
+
+model BankTheme {
+  bankKey   String   @id   // "MATRATA" or a bank id
+  color     String         // "#rrggbb"
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum UserRole {
+  ADMIN
+  AGENT
+  SUB_AGENT
+  CENTER
+  // NEW — Sub-Admin / Bank. Same fields as an Admin-created account,
+  // but has NO login and NO dashboard. Only ADMIN can add/edit/delete.
+  BANK
+}
+
+enum DonorStatus {
+  PENDING
+  UNDER_VERIFICATION
+  APPROVED
+  REJECTED
+  ASSIGNED
+  COMPLETED
+  PICKED_UP
+}
+
+enum CenterStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum RequestStatus {
+  REQUESTED
+  PENDING
+  APPROVED
+  // NEW — inserted before PICKED_UP. This is now the status that
+  // triggers document/invoice creation (see donorRequest.service.ts).
+  // PICKED_UP still exists as a later, purely informational status: it
+  // just updates DonorRequest.status and writes a RequestHistory row,
+  // nothing else reads/reacts to it anymore.
+  DOCUMENT_CREATION
+  PICKED_UP
+  ASSIGNED
+  IN_PROCESS
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+enum DocumentRequestStatus {
+  PENDING
+  PLATFORM_CHARGE_PAID
+  POLICY_CHARGE_PAID
+  POLICY_DOCUMENT_SUBMITTED
+  POLICY_PROPOSAL_CREATED
+  COMPLETED
+  CANCELLED
+}
+
+enum PolicySource {
+  PLATFORM
+  SELF_UPLOADED
+}
+
+enum PolicyDocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PaymentType {
+  PLATFORM
+  POLICY
+}
+
+enum PaymentStatus {
+  INITIATED
+  PAID
+  FAILED
+}
+
+enum SubAgentDonorCallStatus {
+  CALL_DONE
+  FOLLOW_UP
+}

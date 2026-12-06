@@ -1,0 +1,7 @@
+//server/shared/logger/events/request.events.ts
+export const REQUEST_EVENTS = {
+  CREATE_REQUEST: "CREATE_REQUEST",
+  ASSIGN_REQUEST: "ASSIGN_REQUEST",
+  COMPLETE_REQUEST: "COMPLETE_REQUEST",
+  CANCEL_REQUEST: "CANCEL_REQUEST",
+} as const;

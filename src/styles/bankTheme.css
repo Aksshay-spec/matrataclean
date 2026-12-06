@@ -1,0 +1,45 @@
+/* src/styles/bankTheme.css
+ *
+ * Admin header colouring for a bank's theme colour. Only applies while the
+ * header has the `themed-header` class (i.e. a colour has been chosen for the
+ * applied bank) — with no colour chosen none of this is active and the
+ * header looks exactly as before.
+ *
+ * The --th-* variables are set inline on the header by BankThemeContext and
+ * already account for text contrast. !important is needed because the shared
+ * UI components use fixed slate colours (incl. dark: variants).
+ */
+.themed-header {
+  background-color: var(--th-bg) !important;
+  color: var(--th-fg) !important;
+  border-color: var(--th-border) !important;
+  backdrop-filter: none !important;
+}
+
+.themed-header .text-muted-foreground {
+  color: var(--th-muted) !important;
+}
+
+.themed-header .text-foreground {
+  color: var(--th-fg) !important;
+}
+
+/* Icon / ghost buttons (menu trigger, theme toggle, bell, profile) */
+.themed-header button:not(.bg-primary):not([role="combobox"]) {
+  color: var(--th-fg) !important;
+}
+.themed-header button:not(.bg-primary):not([role="combobox"]):hover {
+  background-color: var(--th-hover) !important;
+  color: var(--th-fg) !important;
+}
+
+/* Bank dropdown */
+.themed-header button[role="combobox"] {
+  background-color: var(--th-field) !important;
+  color: var(--th-fg) !important;
+  border-color: var(--th-border) !important;
+}
+.themed-header button[role="combobox"] svg,
+.themed-header button[role="combobox"] span {
+  color: var(--th-fg) !important;
+}

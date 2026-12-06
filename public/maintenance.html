@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MATRATA | Under Development</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Segoe UI", sans-serif;
+        }
+
+        body {
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: linear-gradient(135deg, #E8F5E9, #C8E6C9, #A5D6A7);
+            overflow: hidden;
+        }
+
+        .card {
+            width: 90%;
+            max-width: 750px;
+            background: rgba(255, 255, 255, .85);
+            backdrop-filter: blur(15px);
+            border-radius: 24px;
+            padding: 60px;
+            text-align: center;
+            box-shadow: 0 25px 60px rgba(0, 0, 0, .12);
+        }
+
+        h1 {
+            font-size: 58px;
+            color: #1B5E20;
+            margin-bottom: 15px;
+            letter-spacing: 2px;
+        }
+
+        h2 {
+            color: #2E7D32;
+            margin-bottom: 25px;
+            font-weight: 600;
+        }
+
+        p {
+            color: #4E5B52;
+            line-height: 1.8;
+            font-size: 18px;
+        }
+
+        .badge {
+            margin-top: 40px;
+            display: inline-block;
+            background: #2E7D32;
+            color: white;
+            padding: 14px 35px;
+            border-radius: 40px;
+            font-weight: 600;
+        }
+
+        .version {
+            margin-top: 40px;
+            color: #666;
+            font-size: 14px;
+        }
+
+        .dot {
+            width: 12px;
+            height: 12px;
+            background: #00C853;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 10px;
+            animation: pulse 1.2s infinite;
+        }
+
+        @keyframes pulse {
+            0% {
+                transform: scale(1);
+                opacity: 1;
+            }
+
+            50% {
+                transform: scale(1.6);
+                opacity: .4;
+            }
+
+            100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="card">
+
+        <h1>🩸 MATRATA</h1>
+
+        <h2>IVF Donor Bank Management System</h2>
+
+        <p>
+            We are currently rebuilding MATRATA with a modern,
+            secure and enterprise-grade architecture.
+            Our team is working hard to deliver a faster,
+            scalable and reliable platform for IVF Centers,
+            Donor Banks and Healthcare Professionals.
+        </p>
+
+        <div class="badge">
+            <span class="dot"></span>
+            Platform Under Development
+        </div>
+
+        <div class="version">
+            Version 2.0 <br><br>
+            Powered by <strong>UMID INFOTECH</strong>
+        </div>
+
+    </div>
+
+</body>
+
+</html>

@@ -1,0 +1,8 @@
+//server/shared/logger/events/center.events.ts
+export const CENTER_EVENTS = {
+  CREATE_CENTER: "CREATE_CENTER",
+  UPDATE_CENTER: "UPDATE_CENTER",
+  DELETE_CENTER: "DELETE_CENTER",
+  APPROVE_CENTER: "APPROVE_CENTER",
+  REJECT_CENTER: "REJECT_CENTER",
+} as const;

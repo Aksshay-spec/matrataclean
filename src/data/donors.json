@@ -1,0 +1,222 @@
+[
+  {
+    "id": "D001",
+    "aadhaar": "123456789012",
+    "name": "Aarav Sharma",
+    "dob": "1995-04-12",
+    "gender": "Male",
+    "state": "Maharashtra",
+    "city": "Mumbai",
+    "address": "12 Marine Drive, Colaba",
+    "bloodGroup": "O+"
+  },
+  {
+    "id": "D002",
+    "aadhaar": "234567890123",
+    "name": "Priya Patel",
+    "dob": "1998-09-23",
+    "gender": "Female",
+    "state": "Gujarat",
+    "city": "Ahmedabad",
+    "address": "45 Navrangpura Road",
+    "bloodGroup": "A+"
+  },
+  {
+    "id": "D003",
+    "aadhaar": "345678901234",
+    "name": "Rohan Mehta",
+    "dob": "1992-01-05",
+    "gender": "Male",
+    "state": "Maharashtra",
+    "city": "Pune",
+    "address": "9 Koregaon Park",
+    "bloodGroup": "B+"
+  },
+  {
+    "id": "D004",
+    "aadhaar": "456789012345",
+    "name": "Sneha Iyer",
+    "dob": "1996-07-18",
+    "gender": "Female",
+    "state": "Karnataka",
+    "city": "Bengaluru",
+    "address": "21 MG Road",
+    "bloodGroup": "AB+"
+  },
+  {
+    "id": "D005",
+    "aadhaar": "567890123456",
+    "name": "Vikram Singh",
+    "dob": "1990-11-30",
+    "gender": "Male",
+    "state": "Delhi",
+    "city": "New Delhi",
+    "address": "55 Connaught Place",
+    "bloodGroup": "O-"
+  },
+  {
+    "id": "D006",
+    "aadhaar": "678901234567",
+    "name": "Ananya Verma",
+    "dob": "1999-03-09",
+    "gender": "Female",
+    "state": "Uttar Pradesh",
+    "city": "Lucknow",
+    "address": "78 Hazratganj",
+    "bloodGroup": "A-"
+  },
+  {
+    "id": "D007",
+    "aadhaar": "789012345678",
+    "name": "Karan Kapoor",
+    "dob": "1994-06-21",
+    "gender": "Male",
+    "state": "Punjab",
+    "city": "Ludhiana",
+    "address": "32 Model Town",
+    "bloodGroup": "B-"
+  },
+  {
+    "id": "D008",
+    "aadhaar": "890123456789",
+    "name": "Divya Reddy",
+    "dob": "1997-12-14",
+    "gender": "Female",
+    "state": "Telangana",
+    "city": "Hyderabad",
+    "address": "14 Banjara Hills",
+    "bloodGroup": "AB-"
+  },
+  {
+    "id": "D009",
+    "aadhaar": "901234567890",
+    "name": "Aditya Nair",
+    "dob": "1993-02-28",
+    "gender": "Male",
+    "state": "Kerala",
+    "city": "Kochi",
+    "address": "5 Marine Drive",
+    "bloodGroup": "O+"
+  },
+  {
+    "id": "D010",
+    "aadhaar": "112233445566",
+    "name": "Meera Joshi",
+    "dob": "2000-08-08",
+    "gender": "Female",
+    "state": "Maharashtra",
+    "city": "Nagpur",
+    "address": "61 Civil Lines",
+    "bloodGroup": "A+"
+  },
+  {
+    "id": "D011",
+    "aadhaar": "223344556677",
+    "name": "Siddharth Rao",
+    "dob": "1991-05-17",
+    "gender": "Male",
+    "state": "Karnataka",
+    "city": "Mysuru",
+    "address": "8 Saraswathipuram",
+    "bloodGroup": "B+"
+  },
+  {
+    "id": "D012",
+    "aadhaar": "334455667788",
+    "name": "Ishita Banerjee",
+    "dob": "1996-10-02",
+    "gender": "Female",
+    "state": "West Bengal",
+    "city": "Kolkata",
+    "address": "27 Park Street",
+    "bloodGroup": "O+"
+  },
+  {
+    "id": "D013",
+    "aadhaar": "445566778899",
+    "name": "Rahul Desai",
+    "dob": "1989-04-25",
+    "gender": "Male",
+    "state": "Gujarat",
+    "city": "Surat",
+    "address": "11 Adajan",
+    "bloodGroup": "A-"
+  },
+  {
+    "id": "D014",
+    "aadhaar": "556677889900",
+    "name": "Pooja Gupta",
+    "dob": "1995-01-19",
+    "gender": "Female",
+    "state": "Rajasthan",
+    "city": "Jaipur",
+    "address": "44 C-Scheme",
+    "bloodGroup": "AB+"
+  },
+  {
+    "id": "D015",
+    "aadhaar": "667788990011",
+    "name": "Manish Yadav",
+    "dob": "1993-09-11",
+    "gender": "Male",
+    "state": "Uttar Pradesh",
+    "city": "Kanpur",
+    "address": "7 Civil Lines",
+    "bloodGroup": "B+"
+  },
+  {
+    "id": "D016",
+    "aadhaar": "778899001122",
+    "name": "Neha Malhotra",
+    "dob": "1998-06-06",
+    "gender": "Female",
+    "state": "Delhi",
+    "city": "New Delhi",
+    "address": "19 Saket",
+    "bloodGroup": "O-"
+  },
+  {
+    "id": "D017",
+    "aadhaar": "889900112233",
+    "name": "Arjun Pillai",
+    "dob": "1992-12-01",
+    "gender": "Male",
+    "state": "Tamil Nadu",
+    "city": "Chennai",
+    "address": "23 Adyar",
+    "bloodGroup": "A+"
+  },
+  {
+    "id": "D018",
+    "aadhaar": "990011223344",
+    "name": "Riya Chawla",
+    "dob": "1997-03-22",
+    "gender": "Female",
+    "state": "Haryana",
+    "city": "Gurugram",
+    "address": "88 DLF Phase 3",
+    "bloodGroup": "B-"
+  },
+  {
+    "id": "D019",
+    "aadhaar": "101112131415",
+    "name": "Yash Bhatt",
+    "dob": "1994-08-14",
+    "gender": "Male",
+    "state": "Madhya Pradesh",
+    "city": "Indore",
+    "address": "16 Vijay Nagar",
+    "bloodGroup": "AB-"
+  },
+  {
+    "id": "D020",
+    "aadhaar": "121314151617",
+    "name": "Sanya Kulkarni",
+    "dob": "1996-11-27",
+    "gender": "Female",
+    "state": "Maharashtra",
+    "city": "Mumbai",
+    "address": "5 Bandra West",
+    "bloodGroup": "O+"
+  }
+]
