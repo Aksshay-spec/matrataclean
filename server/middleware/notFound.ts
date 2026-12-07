@@ -1,6 +1,6 @@
 // server/middleware/notFound.ts
 import type { Request, Response, NextFunction } from "express";
-import { HttpError } from "../shared/errors/HttpError";
+import { HttpError } from "../middleware/HttpError";
 
 /**
  * Runs when no route matched. Hands a 404 to the global `errorHandler`

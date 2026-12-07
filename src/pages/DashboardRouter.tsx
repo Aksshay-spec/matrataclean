@@ -1,48 +1,49 @@
-//src/pages/DashboardRouter.tsx
+// src/pages/DashboardRouter.tsx
 import { useAuth } from "@/contexts/AuthContext";
 import AdminLayout from "@/layouts/AdminLayout";
-import CenterLayout from "@/layouts/CenterLayout";
-import Dashboard from "@/pages/Dashboard";
-import CenterDashboard from "@/pages/center/CenterDashboard";
-import SubAgentDashboard from "./subAgent/SubAgentDashboard";
-import SubAgentLayout from "@/layouts/SubAgentLayout";
 import AgentLayout from "@/layouts/AgentLayout";
-import AgentDashboard from "./agent/AgentDashboard";
+import CenterLayout from "@/layouts/CenterLayout";
+import SubAgentLayout from "@/layouts/SubAgentLayout";
+import Dashboard from "@/pages/Dashboard";
+import AgentDashboard from "@/pages/agent/AgentDashboard";
+import CenterDashboard from "@/pages/center/CenterDashboard";
+import SubAgentDashboard from "@/pages/subAgent/SubAgentDashboard";
 
-// Single source of truth for "/dashboard". Previously routes/index.tsx
-// had TWO separate route entries for the path "/dashboard" — one inside
-// AdminLayout (no role restriction) and one inside CenterLayout
-// (CENTER only). React Router's useRoutes matches the FIRST route config
-// with a matching path, regardless of role — so the AdminLayout one
-// (which came first in the array) always won, and the CENTER block was
-// unreachable. This component replaces both: one route, one decision
-// point, based on the actual logged-in user's role.
+/**
+ * The single route for "/dashboard". It shows the layout + dashboard that
+ * belong to the logged-in user's role (admin dashboard is the default).
+ *
+ * Keep it as ONE route: if "/dashboard" were declared several times in the
+ * route table, React Router would always use the first match and the other
+ * roles' dashboards would never be reachable.
+ */
 export default function DashboardRouter() {
   const { user } = useAuth();
 
-  if (user?.role === "CENTER") {
-    return (
-      <CenterLayout>
-        <CenterDashboard />
-      </CenterLayout>
-    );
-  } else if (user?.role === "AGENT") {
-    return (
-      <AgentLayout>
-        <AgentDashboard />
-      </AgentLayout>
-    );
-  } else if (user?.role === "SUB_AGENT") {
-    return (
-      <SubAgentLayout>
-        <SubAgentDashboard />
-      </SubAgentLayout>
-    );
+  switch (user?.role) {
+    case "CENTER":
+      return (
+        <CenterLayout>
+          <CenterDashboard />
+        </CenterLayout>
+      );
+    case "AGENT":
+      return (
+        <AgentLayout>
+          <AgentDashboard />
+        </AgentLayout>
+      );
+    case "SUB_AGENT":
+      return (
+        <SubAgentLayout>
+          <SubAgentDashboard />
+        </SubAgentLayout>
+      );
+    default:
+      return (
+        <AdminLayout>
+          <Dashboard />
+        </AdminLayout>
+      );
   }
-
-  return (
-    <AdminLayout>
-      <Dashboard />
-    </AdminLayout>
-  );
 }

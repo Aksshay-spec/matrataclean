@@ -2,7 +2,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { ZodError } from "zod";
 import { env } from "../config/env";
-import { HttpError } from "../shared/errors/HttpError";
+import { HttpError } from "../middleware/HttpError";
 import { errorLogger } from "../shared/logger/middleware/errorLogger";
 
 const IS_PRODUCTION = env.NODE_ENV === "production";

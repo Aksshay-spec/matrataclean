@@ -1,65 +1,78 @@
-// src/context/AuthContext.tsx
+// src/contexts/AuthContext.tsx
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
-  useCallback,
   type ReactNode,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import { authService, type AuthUser } from "@/services/authService";
+import { authService } from "@/services/authService";
 import { setSessionExpiredHandler } from "@/lib/api";
+import type { AuthUser } from "@/types/auth";
 
-type AuthCtx = {
+type AuthContextValue = {
   user: AuthUser | null;
+  /**
+   * Always true. The saved session is read from storage synchronously, so
+   * the user is known on the very first render. Kept so the layouts and
+   * routes that check `isReady` keep working.
+   */
   isReady: boolean;
-  login: (email: string, password: string) => Promise<AuthUser>;
+  login: (
+    email: string,
+    password: string,
+    remember?: boolean,
+  ) => Promise<AuthUser>;
   logout: () => Promise<void>;
 };
 
-const AuthContext = createContext<AuthCtx | undefined>(undefined);
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [isReady, setIsReady] = useState(false);
   const navigate = useNavigate();
+  const [user, setUser] = useState<AuthUser | null>(() =>
+    authService.getStoredUser(),
+  );
 
+  // Called by api.ts when the refresh token is rejected — the session is over.
   const handleSessionExpired = useCallback(() => {
     setUser(null);
     navigate("/login", { replace: true });
   }, [navigate]);
 
-  // NOTE: this effect no longer sets api.defaults.headers.common. Token
-  // attachment now happens per-request inside api.ts's request interceptor,
-  // which reads straight from localStorage — so it works correctly no
-  // matter whether this effect has run yet relative to any page's own
-  // data-fetching effects (React fires child effects before parent effects
-  // on mount, so this effect could easily run *after* a page's useEffect
-  // that calls the API — that was the actual cause of the 401s).
   useEffect(() => {
     setSessionExpiredHandler(handleSessionExpired);
-
-    const stored = authService.getStoredUser();
-    if (stored) {
-      setUser(stored);
-      setIsReady(true);
-      // Re-validate against the server in the background. If the stored
-      // token is stale/invalid, api.ts's response interceptor will attempt
-      // a refresh automatically; only a hard failure calls handleSessionExpired.
-      authService.getMe().then((fresh) => {
-        if (fresh) setUser(fresh);
-      });
-    } else {
-      setIsReady(true);
-    }
+    return () => setSessionExpiredHandler(null);
   }, [handleSessionExpired]);
 
+  // On page load, re-check the saved user against the server in the
+  // background. A stale token is refreshed automatically by api.ts.
+  useEffect(() => {
+    if (!authService.getStoredUser()) return;
+
+    let cancelled = false;
+    authService.getMe().then((freshUser) => {
+      // `prev` is null if the user logged out while the request was running.
+      if (!cancelled && freshUser) setUser((prev) => (prev ? freshUser : prev));
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const login = useCallback(
-    async (email: string, password: string): Promise<AuthUser> => {
-      const { user } = await authService.login(email, password);
-      setUser(user);
-      return user;
+    async (email: string, password: string, remember = true) => {
+      const { user: loggedInUser } = await authService.login(
+        email,
+        password,
+        remember,
+      );
+      setUser(loggedInUser);
+      return loggedInUser;
     },
     [],
   );
@@ -70,11 +83,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     navigate("/login", { replace: true });
   }, [navigate]);
 
-  return (
-    <AuthContext.Provider value={{ user, isReady, login, logout }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ user, isReady: true, login, logout }),
+    [user, login, logout],
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

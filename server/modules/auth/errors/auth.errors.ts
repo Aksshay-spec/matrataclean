@@ -1,5 +1,5 @@
 // server/modules/auth/errors/auth.errors.ts
-import { HttpError } from "../../../shared/errors/HttpError";
+import { HttpError } from "../../../middleware/HttpError";
 
 /**
  * Every expected auth failure in one place: the HTTP status and the message
