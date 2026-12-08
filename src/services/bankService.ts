@@ -1,81 +1,71 @@
 // src/services/bankService.ts
+import type { AxiosRequestConfig } from "axios";
 import { api } from "@/lib/api";
+import type {
+  Bank,
+  BankFiles,
+  BankInput,
+  DashboardStats,
+  DonorAssignment,
+} from "@/types/bank";
 
-export type Bank = {
+// The types live in "@/types/bank"; they are re-exported here so existing
+// imports from this file keep working.
+export type {
+  Bank,
+  BankFiles,
+  BankInput,
+  DashboardStats,
+  DonorAssignment,
+} from "@/types/bank";
+
+/** Special bank id meaning "Matrata's own data" (the admin's default view). */
+export const MATRATA_ID = "MATRATA";
+
+/** A bank exactly as the API sends it (optional fields may be missing / null). */
+type BankRecord = {
   id: string;
   displayCode: string;
   name: string;
-  email: string | null;
-  phoneNumber: string | null;
-  address: string | null;
-  state: string | null;
-  city: string | null;
-  // NEW — uploaded on the Add / Edit Bank form
-  signatureUrl: string | null;
-  stampUrl: string | null;
-  role: "BANK";
+  email?: string | null;
+  phoneNumber?: string | null;
+  address?: string | null;
+  state?: string | null;
+  city?: string | null;
+  signatureUrl?: string | null;
+  stampUrl?: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
 };
 
-export type BankInput = {
-  name: string;
-  email?: string;
-  phoneNumber?: string;
-  address: string;
-  state: string;
-  city: string;
-};
-
-// NEW — optional images sent with the bank form.
-export type BankFiles = {
-  signature?: File | null;
-  stamp?: File | null;
-};
-
-export const MATRATA_ID = "MATRATA";
-
-export type DashboardStats = {
-  total: number;
-  pending: number;
-  approved: number;
-  assigned: number;
-};
-
-export type DonorAssignment = {
-  id: string;
-  displayCode: string;
-  fullName: string;
-  status: string;
-  mobileNumber: string | null;
-  city: string | null;
-  state: string | null;
-  // null = belongs to Matrata
-  bankId: string | null;
-};
-
-function mapBank(user: any): Bank {
+function mapBank(record: BankRecord): Bank {
   return {
-    id: user.id,
-    displayCode: user.displayCode,
-    name: user.name,
-    email: user.email ?? null,
-    phoneNumber: user.phoneNumber ?? null,
-    address: user.address ?? null,
-    state: user.state ?? null,
-    city: user.city ?? null,
-    signatureUrl: user.signatureUrl ?? null,
-    stampUrl: user.stampUrl ?? null,
+    id: record.id,
+    displayCode: record.displayCode,
+    name: record.name,
+    email: record.email ?? null,
+    phoneNumber: record.phoneNumber ?? null,
+    address: record.address ?? null,
+    state: record.state ?? null,
+    city: record.city ?? null,
+    signatureUrl: record.signatureUrl ?? null,
+    stampUrl: record.stampUrl ?? null,
     role: "BANK",
-    isActive: user.isActive,
-    createdAt: user.createdAt,
-    updatedAt: user.updatedAt,
+    isActive: record.isActive,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
   };
 }
 
-// Sends JSON when there are no images, multipart/form-data when there are.
-function buildBody(data: Partial<BankInput>, files?: BankFiles) {
+type BankRequest = {
+  body: Partial<BankInput> | FormData;
+  config?: AxiosRequestConfig;
+};
+
+/** Sends JSON when there are no images, multipart/form-data when there are. */
+function buildRequest(data: Partial<BankInput>, files?: BankFiles): BankRequest {
+  // Blank optional fields are left out instead of being sent as "".
   const clean = {
     ...data,
     email: data.email || undefined,
@@ -83,7 +73,7 @@ function buildBody(data: Partial<BankInput>, files?: BankFiles) {
   };
 
   if (!files?.signature && !files?.stamp) {
-    return { body: clean as any, config: undefined };
+    return { body: clean };
   }
 
   const form = new FormData();
@@ -93,8 +83,10 @@ function buildBody(data: Partial<BankInput>, files?: BankFiles) {
   if (files.signature) form.append("signature", files.signature);
   if (files.stamp) form.append("stamp", files.stamp);
 
+  // The header is needed because the shared `api` client defaults to JSON,
+  // and axios would otherwise turn this FormData into a JSON string.
   return {
-    body: form as any,
+    body: form,
     config: { headers: { "Content-Type": "multipart/form-data" } },
   };
 }
@@ -102,8 +94,8 @@ function buildBody(data: Partial<BankInput>, files?: BankFiles) {
 export const bankService = {
   async list(): Promise<Bank[]> {
     const response = await api.get("/banks");
-    const banks: any[] = response.data?.data ?? [];
-    return banks.map(mapBank);
+    const records: BankRecord[] = response.data?.data ?? [];
+    return records.map(mapBank);
   },
 
   async getById(id: string): Promise<Bank | null> {
@@ -111,24 +103,24 @@ export const bankService = {
     return response.data?.data ? mapBank(response.data.data) : null;
   },
 
-  // excludeId lets the edit form ignore the bank being edited.
-  async checkContactExists(opts: {
+  /** `excludeId` lets the edit form ignore the bank being edited. */
+  async checkContactExists(options: {
     email?: string;
     phoneNumber?: string;
     excludeId?: string;
   }): Promise<boolean> {
     const response = await api.get("/banks/check-contact", {
       params: {
-        email: opts.email || undefined,
-        phoneNumber: opts.phoneNumber || undefined,
-        excludeId: opts.excludeId || undefined,
+        email: options.email || undefined,
+        phoneNumber: options.phoneNumber || undefined,
+        excludeId: options.excludeId || undefined,
       },
     });
     return Boolean(response.data?.data?.exists);
   },
 
   async create(data: BankInput, files?: BankFiles): Promise<Bank> {
-    const { body, config } = buildBody(data, files);
+    const { body, config } = buildRequest(data, files);
     const response = await api.post("/banks", body, config);
     return mapBank(response.data.data);
   },
@@ -138,7 +130,7 @@ export const bankService = {
     data: Partial<BankInput>,
     files?: BankFiles,
   ): Promise<Bank> {
-    const { body, config } = buildBody(data, files);
+    const { body, config } = buildRequest(data, files);
     const response = await api.put(`/banks/${id}`, body, config);
     return mapBank(response.data.data);
   },
@@ -148,17 +140,17 @@ export const bankService = {
     return mapBank(response.data.data);
   },
 
-  // bankId: "MATRATA" for the admin's own data, or a bank's id.
+  /** `bankId`: "MATRATA" for the admin's own data, or a bank's id. */
   async dashboardStats(bankId: string): Promise<DashboardStats> {
     const response = await api.get("/banks/dashboard-stats", {
       params: { bankId },
     });
-    const d = response.data?.data ?? {};
+    const data = response.data?.data ?? {};
     return {
-      total: Number(d.total ?? 0),
-      pending: Number(d.pending ?? 0),
-      approved: Number(d.approved ?? 0),
-      assigned: Number(d.assigned ?? 0),
+      total: Number(data.total ?? 0),
+      pending: Number(data.pending ?? 0),
+      approved: Number(data.approved ?? 0),
+      assigned: Number(data.assigned ?? 0),
     };
   },
 
@@ -167,7 +159,7 @@ export const bankService = {
     return (response.data?.data ?? []) as DonorAssignment[];
   },
 
-  // bankId null (or "MATRATA") moves the donors back to Matrata.
+  /** `bankId` null (or "MATRATA") moves the donors back to Matrata. */
   async assignDonors(
     bankId: string | null,
     donorIds: string[],

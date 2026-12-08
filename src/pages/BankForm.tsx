@@ -1,113 +1,32 @@
 // src/pages/BankForm.tsx
 // Add / Edit a Sub-Admin (Bank). Same fields as the in-house member form,
 // minus role, password and commission — banks have no login or dashboard.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useForm, Controller, type SubmitHandler } from "react-hook-form";
-import { ArrowLeft, ImageOff, Loader2, Save, X } from "lucide-react";
+import { useForm, useWatch, type SubmitHandler } from "react-hook-form";
+import { ArrowLeft, Loader2, Save } from "lucide-react";
+import { toast } from "sonner";
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { BankFormField } from "@/components/bank/BankFormField";
+import { BankImageField } from "@/components/bank/BankImageField";
+import { BankImagePreviewCard } from "@/components/bank/BankImagePreviewCard";
+import { BankStateCityFields } from "@/components/bank/BankStateCityFields";
 import { bankService } from "@/services/bankService";
-import { toast } from "sonner";
-import { INDIA_STATES, getCitiesForState } from "@/data/indiaStatesCities";
-
-type FormValues = {
-  name: string;
-  email: string;
-  phoneNumber: string;
-  address: string;
-  state: string;
-  city: string;
-};
-
-// Signature / stamp images
-const IMAGE_TYPES = ["image/jpeg", "image/png"];
-const IMAGE_MAX_MB = 10;
-
-// Local preview URL for a picked file; revoked when the file changes.
-function useObjectUrl(file: File | null): string | null {
-  const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
-  useEffect(() => {
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [url]);
-  return url;
-}
-
-function ImagePreviewBox({
-  title,
-  src,
-  note,
-}: {
-  title: string;
-  src: string | null;
-  note?: string;
-}) {
-  return (
-    <div className="space-y-2">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        {title}
-      </p>
-      <div className="flex h-40 items-center justify-center overflow-hidden rounded-lg border bg-muted/30">
-        {src ? (
-          <img
-            src={src}
-            alt={title}
-            className="max-h-full max-w-full object-contain"
-          />
-        ) : (
-          <div className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
-            <ImageOff className="h-5 w-5" />
-            Not uploaded
-          </div>
-        )}
-      </div>
-      {note && <p className="text-xs text-muted-foreground">{note}</p>}
-    </div>
-  );
-}
-
-const defaultValues: FormValues = {
-  name: "",
-  email: "",
-  phoneNumber: "",
-  address: "",
-  state: "",
-  city: "",
-};
-
-function Field({
-  label,
-  error,
-  required,
-  children,
-}: {
-  label: string;
-  error?: string;
-  required?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label>
-        {label}
-        {required && <span className="ml-0.5 text-destructive">*</span>}
-      </Label>
-      {children}
-      {error && <p className="text-xs text-destructive">{error}</p>}
-    </div>
-  );
-}
+import { getApiErrorMessage } from "@/lib/apiError";
+import { BANK_IMAGE_MAX_MB } from "@/lib/bankImage";
+import {
+  CONTACT_EXISTS_MESSAGE,
+  CONTACT_REQUIRED_MESSAGE,
+  DEFAULT_BANK_FORM_VALUES,
+  bankFormRules,
+  bankToFormValues,
+  hasContact,
+  toBankInput,
+  type BankFormValues,
+} from "@/lib/bankForm";
 
 export default function BankForm() {
   const navigate = useNavigate();
@@ -117,48 +36,29 @@ export default function BankForm() {
   const [saving, setSaving] = useState(false);
   const [loadingBank, setLoadingBank] = useState(isEdit);
 
-  // Signature & stamp: newly picked files + the ones already saved (edit mode)
+  // Signature & stamp: newly picked files + the ones already saved (edit mode).
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
   const [stampFile, setStampFile] = useState<File | null>(null);
   const [savedSignatureUrl, setSavedSignatureUrl] = useState<string | null>(
     null,
   );
   const [savedStampUrl, setSavedStampUrl] = useState<string | null>(null);
-  const signaturePreview = useObjectUrl(signatureFile);
-  const stampPreview = useObjectUrl(stampFile);
-
-  const pickImage = (
-    e: React.ChangeEvent<HTMLInputElement>,
-    setFile: (f: File | null) => void,
-  ) => {
-    const file = e.target.files?.[0] ?? null;
-    e.target.value = ""; // allow picking the same file again
-    if (!file) return;
-    if (!IMAGE_TYPES.includes(file.type)) {
-      toast.error("Please upload a JPG or PNG image.");
-      return;
-    }
-    if (file.size > IMAGE_MAX_MB * 1024 * 1024) {
-      toast.error(`Image must be ${IMAGE_MAX_MB} MB or smaller.`);
-      return;
-    }
-    setFile(file);
-  };
 
   const {
     register,
     handleSubmit,
     setError,
     clearErrors,
-    watch,
     control,
     setValue,
     reset,
     formState: { errors },
-  } = useForm<FormValues>({ mode: "onBlur", defaultValues });
+  } = useForm<BankFormValues>({
+    mode: "onBlur",
+    defaultValues: DEFAULT_BANK_FORM_VALUES,
+  });
 
-  const selectedState = watch("state");
-  const cityOptions = getCitiesForState(selectedState);
+  const selectedState = useWatch({ control, name: "state" });
 
   // Edit mode — load the existing bank into the form.
   useEffect(() => {
@@ -174,18 +74,12 @@ export default function BankForm() {
           navigate("/banks");
           return;
         }
-        reset({
-          name: bank.name,
-          email: bank.email ?? "",
-          phoneNumber: bank.phoneNumber ?? "",
-          address: bank.address ?? "",
-          state: bank.state ?? "",
-          city: bank.city ?? "",
-        });
+        reset(bankToFormValues(bank));
         setSavedSignatureUrl(bank.signatureUrl);
         setSavedStampUrl(bank.stampUrl);
-      } catch (err) {
-        toast.error((err as Error).message || "Failed to load bank");
+      } catch (error) {
+        if (cancelled) return;
+        toast.error(getApiErrorMessage(error, "Failed to load bank"));
         navigate("/banks");
       } finally {
         if (!cancelled) setLoadingBank(false);
@@ -197,43 +91,29 @@ export default function BankForm() {
     };
   }, [id, navigate, reset]);
 
-  const onSubmit: SubmitHandler<FormValues> = async (data) => {
-    if (!data.email.trim() && !data.phoneNumber.trim()) {
-      setError("email", {
-        type: "manual",
-        message: "Provide an email or phone number",
-      });
+  const onSubmit: SubmitHandler<BankFormValues> = async (values) => {
+    if (!hasContact(values)) {
+      setError("email", { type: "manual", message: CONTACT_REQUIRED_MESSAGE });
       return;
     }
+
+    const payload = toBankInput(values);
 
     setSaving(true);
     try {
       const exists = await bankService.checkContactExists({
-        email: data.email.trim() || undefined,
-        phoneNumber: data.phoneNumber.trim() || undefined,
+        email: payload.email,
+        phoneNumber: payload.phoneNumber,
         excludeId: id,
       });
       if (exists) {
-        setError("email", {
-          type: "manual",
-          message: "An account with this email or phone already exists",
-        });
-        setSaving(false);
+        setError("email", { type: "manual", message: CONTACT_EXISTS_MESSAGE });
         return;
       }
 
-      const payload = {
-        name: data.name.trim(),
-        email: data.email.trim() || undefined,
-        phoneNumber: data.phoneNumber.trim() || undefined,
-        address: data.address.trim(),
-        state: data.state,
-        city: data.city,
-      };
-
       const files = { signature: signatureFile, stamp: stampFile };
 
-      if (isEdit && id) {
+      if (id) {
         await bankService.update(id, payload, files);
         toast.success("Bank updated successfully");
       } else {
@@ -241,12 +121,8 @@ export default function BankForm() {
         toast.success("Bank added successfully");
       }
       navigate("/banks");
-    } catch (err: any) {
-      toast.error(
-        err?.response?.data?.message ||
-          (err as Error).message ||
-          "Failed to save bank",
-      );
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Failed to save bank"));
     } finally {
       setSaving(false);
     }
@@ -279,169 +155,83 @@ export default function BankForm() {
               noValidate
             >
               <div className="sm:col-span-2">
-                <Field label="Bank Name" error={errors.name?.message} required>
+                <BankFormField
+                  label="Bank Name"
+                  error={errors.name?.message}
+                  required
+                >
                   <Input
                     placeholder="Bank / sub-admin full name"
-                    {...register("name", {
-                      validate: (v) =>
-                        v.trim().length >= 2
-                          ? true
-                          : "Name must be at least 2 characters",
-                    })}
+                    {...register("name", { validate: bankFormRules.name })}
                   />
-                </Field>
+                </BankFormField>
               </div>
 
-              <Field label="Email" error={errors.email?.message}>
+              <BankFormField label="Email" error={errors.email?.message}>
                 <Input
                   type="email"
                   placeholder="email@example.com"
                   {...register("email", {
-                    validate: (v) =>
-                      !v ||
-                      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ||
-                      "Enter a valid email address",
+                    validate: bankFormRules.email,
                     onChange: () => clearErrors("email"),
                   })}
                 />
-              </Field>
+              </BankFormField>
 
-              <Field label="Mobile Number" error={errors.phoneNumber?.message}>
+              <BankFormField
+                label="Mobile Number"
+                error={errors.phoneNumber?.message}
+              >
                 <Input
                   inputMode="numeric"
                   maxLength={10}
                   placeholder="10-digit mobile number"
                   {...register("phoneNumber", {
-                    validate: (v) =>
-                      !v ||
-                      /^\d{10}$/.test(v) ||
-                      "Enter a valid 10-digit mobile number",
+                    validate: bankFormRules.phoneNumber,
                   })}
                 />
-              </Field>
+              </BankFormField>
 
               <p className="-mt-2 text-xs text-muted-foreground sm:col-span-2">
                 At least one of email or mobile number is required.
               </p>
 
               <div className="sm:col-span-2">
-                <Field label="Address" error={errors.address?.message} required>
+                <BankFormField
+                  label="Address"
+                  error={errors.address?.message}
+                  required
+                >
                   <Input
                     placeholder="House / street / area"
                     {...register("address", {
-                      validate: (v) =>
-                        v.trim().length >= 5
-                          ? true
-                          : "Address must be at least 5 characters",
+                      validate: bankFormRules.address,
                     })}
                   />
-                </Field>
+                </BankFormField>
               </div>
 
-              <Field label="State" error={errors.state?.message} required>
-                <Controller
-                  name="state"
-                  control={control}
-                  rules={{ validate: (v) => (!!v ? true : "State is required") }}
-                  render={({ field }) => (
-                    <Select
-                      value={field.value}
-                      onValueChange={(value) => {
-                        field.onChange(value);
-                        setValue("city", "", { shouldValidate: false });
-                        clearErrors("state");
-                      }}
-                      onOpenChange={(open) => {
-                        if (!open) field.onBlur();
-                      }}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select state" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {INDIA_STATES.map((state) => (
-                          <SelectItem key={state} value={state}>
-                            {state}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
-              </Field>
+              <BankStateCityFields
+                control={control}
+                errors={errors}
+                selectedState={selectedState}
+                setValue={setValue}
+                clearErrors={clearErrors}
+              />
 
-              <Field label="City" error={errors.city?.message} required>
-                <Controller
-                  name="city"
-                  control={control}
-                  rules={{ validate: (v) => (!!v ? true : "City is required") }}
-                  render={({ field }) => (
-                    <Select
-                      value={field.value}
-                      onValueChange={(value) => {
-                        field.onChange(value);
-                        clearErrors("city");
-                      }}
-                      onOpenChange={(open) => {
-                        if (!open) field.onBlur();
-                      }}
-                      disabled={!selectedState}
-                    >
-                      <SelectTrigger>
-                        <SelectValue
-                          placeholder={
-                            selectedState ? "Select city" : "Select state first"
-                          }
-                        />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {cityOptions.map((city) => (
-                          <SelectItem key={city} value={city}>
-                            {city}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
-              </Field>
-
-              <Field label="Signature">
-                <Input
-                  type="file"
-                  accept={IMAGE_TYPES.join(",")}
-                  onChange={(e) => pickImage(e, setSignatureFile)}
-                />
-                {signatureFile && (
-                  <button
-                    type="button"
-                    className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                    onClick={() => setSignatureFile(null)}
-                  >
-                    <X className="h-3 w-3" /> Remove selected ({signatureFile.name})
-                  </button>
-                )}
-              </Field>
-
-              <Field label="Stamp">
-                <Input
-                  type="file"
-                  accept={IMAGE_TYPES.join(",")}
-                  onChange={(e) => pickImage(e, setStampFile)}
-                />
-                {stampFile && (
-                  <button
-                    type="button"
-                    className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-                    onClick={() => setStampFile(null)}
-                  >
-                    <X className="h-3 w-3" /> Remove selected ({stampFile.name})
-                  </button>
-                )}
-              </Field>
+              <BankImageField
+                label="Signature"
+                file={signatureFile}
+                onChange={setSignatureFile}
+              />
+              <BankImageField
+                label="Stamp"
+                file={stampFile}
+                onChange={setStampFile}
+              />
 
               <p className="-mt-2 text-xs text-muted-foreground sm:col-span-2">
-                Optional. JPG or PNG, up to {IMAGE_MAX_MB} MB each.
+                Optional. JPG or PNG, up to {BANK_IMAGE_MAX_MB} MB each.
               </p>
 
               <p className="text-xs text-muted-foreground sm:col-span-2">
@@ -473,34 +263,14 @@ export default function BankForm() {
         </CardContent>
       </Card>
 
-      {/* Signature & stamp — shown at the bottom of the page. Previews the
-          file just picked, or the one already saved for this bank. */}
+      {/* Signature & stamp preview — shown at the bottom of the page. */}
       {!loadingBank && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Signature &amp; Stamp</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-5 sm:grid-cols-2">
-            <ImagePreviewBox
-              title="Signature"
-              src={signaturePreview ?? savedSignatureUrl}
-              note={
-                signaturePreview
-                  ? "New image selected — it is saved when you click the save button."
-                  : undefined
-              }
-            />
-            <ImagePreviewBox
-              title="Stamp"
-              src={stampPreview ?? savedStampUrl}
-              note={
-                stampPreview
-                  ? "New image selected — it is saved when you click the save button."
-                  : undefined
-              }
-            />
-          </CardContent>
-        </Card>
+        <BankImagePreviewCard
+          signatureFile={signatureFile}
+          stampFile={stampFile}
+          savedSignatureUrl={savedSignatureUrl}
+          savedStampUrl={savedStampUrl}
+        />
       )}
     </div>
   );
