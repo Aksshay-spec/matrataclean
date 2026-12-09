@@ -1,5 +1,5 @@
 // server/modules/bank/errors/bank.errors.ts
-import { HttpError } from "../../../middleware/HttpError";
+import { HttpError } from "../../../shared/errors/HttpError";
 
 /**
  * Every expected bank failure in one place: the HTTP status and the message

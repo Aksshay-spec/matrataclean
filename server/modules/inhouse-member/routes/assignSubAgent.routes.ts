@@ -1,12 +1,15 @@
 // server/modules/inhouse-member/routes/assignSubAgent.routes.ts
 import { Router } from "express";
-
-import { assignSubAgentController } from "../controllers/assignSubAgent.controller";
 import { authenticate, authorize } from "../../../middleware/authenticate";
+import { assignSubAgentController } from "../controllers/assignSubAgent.controller";
 
 const router = Router();
 
-// Admin-only — placing an existing Sub-Agent under an Agent.
+// ADMIN-only: placing an existing Sub-Agent under an Agent.
+//
+// In app.ts this router must be mounted BEFORE the "/api/inhouse-members"
+// one, otherwise that router's "/:id" would treat "assign-sub-agents" as a
+// member id.
 router.use(authenticate, authorize("ADMIN"));
 
 router.get("/agents", assignSubAgentController.listAgents);

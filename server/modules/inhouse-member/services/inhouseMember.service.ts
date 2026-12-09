@@ -1,70 +1,58 @@
 // server/modules/inhouse-member/services/inhouseMember.service.ts
+//
+// ADMIN-side management of Agents and Sub-Agents: create, list, read, update.
+// What an Agent can do with their own Sub-Agents is in agentSubAgent.service.ts,
+// and placing a Sub-Agent under an Agent is in assignSubAgent.service.ts.
 import { randomUUID } from "crypto";
-import bcrypt from "bcryptjs";
 import { prisma } from "../../../config/db";
 import { logger } from "../../../shared/logger/logger";
 import { INHOUSE_MEMBER_EVENTS } from "../../../shared/logger/events/inhouseMember.events";
 import { generateDisplayCode } from "../../../shared/utils/generateDisplayCode";
+import { isUniqueConstraintError } from "../../../shared/utils/prismaErrors";
+import { hashPassword } from "../../auth/utils/password";
+import {
+  INHOUSE_MEMBER_INCLUDE,
+  INHOUSE_ROLES,
+} from "../constants/inhouseMember.constants";
+import { inhouseMemberErrors } from "../errors/inhouseMember.errors";
 import type {
   CreateInHouseMemberInput,
+  CreateMemberOptions,
   InHouseMemberRole,
+  InHouseMemberSummary,
   UpdateInHouseMemberInput,
 } from "../types/inhouseMember.types";
+import { toMemberSummary } from "../utils/memberSummary.mapper";
+import { saveMemberUpdate } from "./saveMemberUpdate";
 
-const SALT_ROUNDS = 10;
-const INHOUSE_ROLES: InHouseMemberRole[] = ["AGENT", "SUB_AGENT"];
-
-const INHOUSE_MEMBER_INCLUDE = {
-  subAgentBusinessRule: true,
-  // NEW — resolves assignedAgentId -> the Agent's own name/displayCode
-  // in one query, so the Member List / detail panel can show "Assigned
-  // to: <Agent name>" without a second round trip.
-  assignedAgent: { select: { id: true, name: true, displayCode: true } },
-} as const;
-
-function toSummary(user: any) {
-  const { passwordHash, subAgentBusinessRule, assignedAgent, ...rest } = user;
-  return {
-    ...rest,
-    commissionPerDonor: subAgentBusinessRule?.commissionPerDonor ?? null,
-    assignedAgentId: assignedAgent?.id ?? user.assignedAgentId ?? null,
-    assignedAgentName: assignedAgent?.name ?? null,
-  };
-}
+const MEMBER_LABEL: Record<InHouseMemberRole, string> = {
+  AGENT: "Agent",
+  SUB_AGENT: "Sub-Agent",
+};
 
 class InHouseMemberService {
   /**
-   * Create an in-house member — either an Agent or a Sub-Agent, decided by
-   * `payload.role`. `createdById` records who created the account (an
-   * Admin, or — when a Sub-Agent is being created by an Agent — the
-   * Agent's own id). It's optional so old call sites keep working.
-   *
-   * NEW — `assignedAgentId`. Only ever meaningful for role SUB_AGENT.
-   * The Agent-side controller (agentSubAgent.controller.ts) passes its
-   * own id here — an Agent creating their own Sub-Agent immediately and
-   * permanently owns them, no separate assignment step needed. The
-   * Admin-side controller (inhouseMember.controller.ts) never passes
-   * this, so a Sub-Agent Admin creates directly starts out unassigned
-   * and has to be placed under an Agent afterwards via the separate
-   * Assign Sub-Agents page (assignSubAgent.service.ts).
+   * Creates an Agent or a Sub-Agent (decided by `payload.role`) and, for a
+   * Sub-Agent with a commission, its business rule — all in one transaction.
+   * The new member must change the password on first login.
    */
   async createMember(
     payload: CreateInHouseMemberInput,
-    requestId?: string,
-    createdById?: string,
-    assignedAgentId?: string,
-  ) {
+    options: CreateMemberOptions = {},
+  ): Promise<InHouseMemberSummary> {
+    const { requestId, createdById, assignedAgentId } = options;
+
     const id = randomUUID();
     const codePrefix = payload.role === "AGENT" ? "AGENT" : "SUBAGENT";
-    const displayCode = generateDisplayCode(id, codePrefix);
-    const passwordHash = await bcrypt.hash(payload.password, SALT_ROUNDS);
+    const passwordHash = await hashPassword(payload.password);
 
+    let member;
     try {
-      const member = await prisma.$transaction(async (tx) => {
-        const user = await tx.user.create({
+      member = await prisma.$transaction(async (tx) => {
+        await tx.user.create({
           data: {
             id,
-            displayCode,
+            displayCode: generateDisplayCode(id, codePrefix),
             name: payload.name,
             email: payload.email,
             phoneNumber: payload.phoneNumber,
@@ -75,6 +63,7 @@ class InHouseMemberService {
             role: payload.role,
             mustResetPassword: true,
             createdById: createdById ?? null,
+            // Only Sub-Agents can belong to an Agent.
             assignedAgentId:
               payload.role === "SUB_AGENT" ? (assignedAgentId ?? null) : null,
           },
@@ -85,37 +74,17 @@ class InHouseMemberService {
           payload.commissionPerDonor !== undefined
         ) {
           await tx.subAgentBusinessRule.create({
-            data: {
-              subAgentId: user.id,
-              commissionPerDonor: payload.commissionPerDonor,
-            },
+            data: { subAgentId: id, commissionPerDonor: payload.commissionPerDonor },
           });
         }
 
         return tx.user.findUniqueOrThrow({
-          where: { id: user.id },
+          where: { id },
           include: INHOUSE_MEMBER_INCLUDE,
         });
       });
-
-      await logger.logSuccess({
-        module: "INHOUSE_MEMBER",
-        event: INHOUSE_MEMBER_EVENTS.CREATE_MEMBER,
-        message: `${payload.role === "AGENT" ? "Agent" : "Sub-Agent"} Created Successfully`,
-        requestId,
-        metadata: {
-          memberId: member.id,
-          displayCode: member.displayCode,
-          role: payload.role,
-          createdById: createdById ?? null,
-          assignedAgentId: assignedAgentId ?? null,
-          commissionPerDonor: payload.commissionPerDonor ?? null,
-        },
-      });
-
-      return toSummary(member);
-    } catch (error: any) {
-      if (error.code === "P2002") {
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
         await logger.logFailed({
           module: "INHOUSE_MEMBER",
           event: INHOUSE_MEMBER_EVENTS.DUPLICATE_CONTACT,
@@ -123,156 +92,77 @@ class InHouseMemberService {
           requestId,
           metadata: { email: payload.email, phoneNumber: payload.phoneNumber },
         });
-        throw new Error("CONTACT_ALREADY_EXISTS");
+        throw inhouseMemberErrors.contactAlreadyExists();
       }
       throw error;
     }
+
+    await logger.logSuccess({
+      module: "INHOUSE_MEMBER",
+      event: INHOUSE_MEMBER_EVENTS.CREATE_MEMBER,
+      message: `${MEMBER_LABEL[payload.role]} Created Successfully`,
+      requestId,
+      metadata: {
+        memberId: member.id,
+        displayCode: member.displayCode,
+        role: payload.role,
+        createdById: createdById ?? null,
+        assignedAgentId: assignedAgentId ?? null,
+        commissionPerDonor: payload.commissionPerDonor ?? null,
+      },
+    });
+
+    return toMemberSummary(member);
   }
 
+  /** True if any account already uses this email / phone number. */
   async checkContactExists(
     email?: string,
     phoneNumber?: string,
   ): Promise<boolean> {
-    if (!email && !phoneNumber) return false;
-
-    const or: any[] = [];
-    if (email) or.push({ email });
-    if (phoneNumber) or.push({ phoneNumber });
+    const matches: Array<{ email?: string; phoneNumber?: string }> = [];
+    if (email) matches.push({ email });
+    if (phoneNumber) matches.push({ phoneNumber });
+    if (matches.length === 0) return false;
 
     const user = await prisma.user.findFirst({
-      where: { OR: or },
+      where: { OR: matches },
       select: { id: true },
     });
-    return !!user;
+    return user !== null;
   }
 
-  /** ADMIN — every in-house member (Agent + Sub-Agent). */
-  async getAllMembers(role?: InHouseMemberRole) {
+  /** Every Agent and Sub-Agent, or only one role when `role` is given. */
+  async getAllMembers(role?: InHouseMemberRole): Promise<InHouseMemberSummary[]> {
     const members = await prisma.user.findMany({
-      where: { role: role ? role : { in: INHOUSE_ROLES } },
+      where: { role: role ?? { in: INHOUSE_ROLES } },
       orderBy: { createdAt: "desc" },
       include: INHOUSE_MEMBER_INCLUDE,
     });
-    return members.map(toSummary);
+    return members.map(toMemberSummary);
   }
 
-  async getMemberById(id: string) {
+  async getMemberById(id: string): Promise<InHouseMemberSummary | null> {
     const member = await prisma.user.findFirst({
       where: { id, role: { in: INHOUSE_ROLES } },
       include: INHOUSE_MEMBER_INCLUDE,
     });
-    return member ? toSummary(member) : null;
+    return member ? toMemberSummary(member) : null;
   }
 
-  /** ADMIN update path — can touch any Agent/Sub-Agent. */
+  /** Can edit any Agent or Sub-Agent. */
   async updateMember(
     id: string,
     payload: UpdateInHouseMemberInput,
     requestId?: string,
-  ) {
+  ): Promise<InHouseMemberSummary> {
     const existing = await prisma.user.findFirst({
       where: { id, role: { in: INHOUSE_ROLES } },
+      select: { id: true, role: true },
     });
-    if (!existing) throw new Error("MEMBER_NOT_FOUND");
+    if (!existing) throw inhouseMemberErrors.memberNotFound();
 
-    return this._applyUpdate(existing, payload, requestId);
-  }
-
-  // ── Agent-scoped methods ─────────────────────────────────────────────
-  // These never touch Agents or another Agent's Sub-Agents — every query
-  // is filtered by role SUB_AGENT + assignedAgentId = agentId.
-  //
-  // CHANGED — this used to filter by `createdById: agentId` ("Sub-Agents
-  // THIS Agent personally created"). That's wrong the moment an Admin
-  // can also create a Sub-Agent and hand it to an Agent afterwards
-  // (assignSubAgent.service.ts): a Sub-Agent Admin created and assigned
-  // to Agent A would never show up for Agent A under the old
-  // `createdById` filter (createdById would be the Admin's id, not
-  // Agent A's), while — before this fix — nothing stopped it from
-  // appearing to every OTHER Agent too, since no scoping keyed on
-  // "which Agent owns this Sub-Agent" existed for Admin-created rows at
-  // all. `assignedAgentId` is now the single source of truth for "which
-  // Agent this Sub-Agent belongs to", set automatically for
-  // Agent-created Sub-Agents and explicitly by Admin for the rest — see
-  // its comment on the User model in schema.prisma.
-  async getSubAgentsForAgent(agentId: string) {
-    const members = await prisma.user.findMany({
-      where: { role: "SUB_AGENT", assignedAgentId: agentId },
-      orderBy: { createdAt: "desc" },
-      include: INHOUSE_MEMBER_INCLUDE,
-    });
-    return members.map(toSummary);
-  }
-
-  async getSubAgentByIdForAgent(agentId: string, id: string) {
-    const member = await prisma.user.findFirst({
-      where: { id, role: "SUB_AGENT", assignedAgentId: agentId },
-      include: INHOUSE_MEMBER_INCLUDE,
-    });
-    return member ? toSummary(member) : null;
-  }
-
-  async updateSubAgentForAgent(
-    agentId: string,
-    id: string,
-    payload: UpdateInHouseMemberInput,
-    requestId?: string,
-  ) {
-    const existing = await prisma.user.findFirst({
-      where: { id, role: "SUB_AGENT", assignedAgentId: agentId },
-    });
-    if (!existing) throw new Error("MEMBER_NOT_FOUND");
-
-    // An agent can never re-activate/deactivate via a stray isActive-only
-    // payload trick to escape scope — existing lookup above already
-    // guarantees ownership, so this is just the same update routine.
-    return this._applyUpdate(existing, payload, requestId);
-  }
-
-  // ── Shared update routine ────────────────────────────────────────────
-  private async _applyUpdate(
-    existing: { id: string; role: string },
-    payload: UpdateInHouseMemberInput,
-    requestId?: string,
-  ) {
-    const { commissionPerDonor, ...userPayload } = payload;
-
-    try {
-      const member = await prisma.$transaction(async (tx) => {
-        const updated = await tx.user.update({
-          where: { id: existing.id },
-          data: { ...userPayload },
-        });
-
-        if (existing.role === "SUB_AGENT" && commissionPerDonor !== undefined) {
-          await tx.subAgentBusinessRule.upsert({
-            where: { subAgentId: existing.id },
-            update: { commissionPerDonor },
-            create: { subAgentId: existing.id, commissionPerDonor },
-          });
-        }
-
-        return tx.user.findUniqueOrThrow({
-          where: { id: updated.id },
-          include: INHOUSE_MEMBER_INCLUDE,
-        });
-      });
-
-      await logger.logAudit({
-        module: "INHOUSE_MEMBER",
-        event: INHOUSE_MEMBER_EVENTS.UPDATE_MEMBER,
-        message: "In-House Member Updated",
-        requestId,
-        metadata: { memberId: member.id },
-      });
-
-      return toSummary(member);
-    } catch (error: any) {
-      if (error.code === "P2002") {
-        throw new Error("CONTACT_ALREADY_EXISTS");
-      }
-      throw error;
-    }
+    return saveMemberUpdate(existing, payload, requestId);
   }
 }
 

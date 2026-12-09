@@ -1,90 +1,85 @@
-// frontend/src/services/admin/assignSubAgentService.ts
+// src/services/assignSubAgentService.ts
 //
-// NEW — service for the Admin-only "assign an existing Sub-Agent to an
-// Agent" page. Kept as its own file (not bolted onto
-// InHouseCreateMemberService.ts) since it talks to its own, separate
-// backend route module.
+// ADMIN — place an existing Sub-Agent under an Agent. It has its own service
+// because it talks to its own backend routes
+// (/api/inhouse-members/assign-sub-agents).
 import { api } from "@/lib/api";
+import type { AssignableAgent, AssignableSubAgent } from "@/types/assignSubAgent";
 
-export type AssignableAgent = {
-  id: string;
-  displayCode: string;
-  name: string;
-  phoneNumber: string | null;
-  email: string | null;
-  isActive: boolean;
-  assignedSubAgentCount: number;
+export type { AssignableAgent, AssignableSubAgent } from "@/types/assignSubAgent";
+
+const BASE_PATH = "/inhouse-members/assign-sub-agents";
+
+type AgentRecord = Omit<AssignableAgent, "phoneNumber" | "email" | "assignedSubAgentCount"> & {
+  phoneNumber?: string | null;
+  email?: string | null;
+  assignedSubAgentCount?: number;
 };
 
-export type AssignableSubAgent = {
-  id: string;
-  displayCode: string;
-  name: string;
-  phoneNumber: string | null;
-  email: string | null;
-  state: string | null;
-  city: string | null;
-  isActive: boolean;
-  createdAt: string;
-  // Null = unassigned and available to pick an Agent for. Non-null =
-  // already permanently placed and locked.
-  assignedAgentId: string | null;
-  assignedAgentName: string | null;
-  assignedAgentDisplayCode: string | null;
+type SubAgentRecord = Omit<
+  AssignableSubAgent,
+  | "phoneNumber"
+  | "email"
+  | "state"
+  | "city"
+  | "assignedAgentId"
+  | "assignedAgentName"
+  | "assignedAgentDisplayCode"
+> & {
+  phoneNumber?: string | null;
+  email?: string | null;
+  state?: string | null;
+  city?: string | null;
+  assignedAgentId?: string | null;
+  assignedAgentName?: string | null;
+  assignedAgentDisplayCode?: string | null;
 };
 
-function mapAgent(agent: any): AssignableAgent {
+function mapAgent(record: AgentRecord): AssignableAgent {
   return {
-    id: agent.id,
-    displayCode: agent.displayCode,
-    name: agent.name,
-    phoneNumber: agent.phoneNumber ?? null,
-    email: agent.email ?? null,
-    isActive: agent.isActive,
-    assignedSubAgentCount: agent.assignedSubAgentCount ?? 0,
+    id: record.id,
+    displayCode: record.displayCode,
+    name: record.name,
+    phoneNumber: record.phoneNumber ?? null,
+    email: record.email ?? null,
+    isActive: record.isActive,
+    assignedSubAgentCount: record.assignedSubAgentCount ?? 0,
   };
 }
 
-function mapSubAgent(subAgent: any): AssignableSubAgent {
+function mapSubAgent(record: SubAgentRecord): AssignableSubAgent {
   return {
-    id: subAgent.id,
-    displayCode: subAgent.displayCode,
-    name: subAgent.name,
-    phoneNumber: subAgent.phoneNumber ?? null,
-    email: subAgent.email ?? null,
-    state: subAgent.state ?? null,
-    city: subAgent.city ?? null,
-    isActive: subAgent.isActive,
-    createdAt: subAgent.createdAt,
-    assignedAgentId: subAgent.assignedAgentId ?? null,
-    assignedAgentName: subAgent.assignedAgentName ?? null,
-    assignedAgentDisplayCode: subAgent.assignedAgentDisplayCode ?? null,
+    id: record.id,
+    displayCode: record.displayCode,
+    name: record.name,
+    phoneNumber: record.phoneNumber ?? null,
+    email: record.email ?? null,
+    state: record.state ?? null,
+    city: record.city ?? null,
+    isActive: record.isActive,
+    createdAt: record.createdAt,
+    assignedAgentId: record.assignedAgentId ?? null,
+    assignedAgentName: record.assignedAgentName ?? null,
+    assignedAgentDisplayCode: record.assignedAgentDisplayCode ?? null,
   };
 }
 
 export const assignSubAgentService = {
   async listAgents(): Promise<AssignableAgent[]> {
-    const response = await api.get("/inhouse-members/assign-sub-agents/agents");
-    const agents: any[] = response.data?.data ?? [];
-    return agents.map(mapAgent);
+    const response = await api.get(`${BASE_PATH}/agents`);
+    const records: AgentRecord[] = response.data?.data ?? [];
+    return records.map(mapAgent);
   },
 
   async listSubAgents(): Promise<AssignableSubAgent[]> {
-    const response = await api.get(
-      "/inhouse-members/assign-sub-agents/sub-agents",
-    );
-    const subAgents: any[] = response.data?.data ?? [];
-    return subAgents.map(mapSubAgent);
+    const response = await api.get(`${BASE_PATH}/sub-agents`);
+    const records: SubAgentRecord[] = response.data?.data ?? [];
+    return records.map(mapSubAgent);
   },
 
-  async assign(
-    subAgentId: string,
-    agentId: string,
-  ): Promise<AssignableSubAgent> {
-    const response = await api.post("/inhouse-members/assign-sub-agents", {
-      subAgentId,
-      agentId,
-    });
+  /** Permanently places one Sub-Agent under an Agent. */
+  async assign(subAgentId: string, agentId: string): Promise<AssignableSubAgent> {
+    const response = await api.post(BASE_PATH, { subAgentId, agentId });
     return mapSubAgent(response.data.data);
   },
 };
