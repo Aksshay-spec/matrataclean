@@ -1,147 +1,155 @@
-//server/modules/center/services/center.service.ts
+// server/modules/center/services/center.service.ts
+//
+// Centers are stored twice, with the SAME id: a `Center` row (clinic details,
+// status, pricing rules) and a mirrored `User` row (role CENTER) that lets the
+// center log in through the normal /auth/login flow. Every write below keeps
+// the two in step inside one transaction.
 import { randomUUID } from "crypto";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../config/db";
 import { logger } from "../../../shared/logger/logger";
-import { notificationService } from "../../../shared/notification/notification.service";
 import { CENTER_EVENTS } from "../../../shared/logger/events/center.events";
 import { generateDisplayCode } from "../../../shared/utils/generateDisplayCode";
+import {
+  isForeignKeyConstraintError,
+  isRecordNotFoundError,
+  isUniqueConstraintError,
+} from "../../../shared/utils/prismaErrors";
+import { hashPassword } from "../../auth/utils/password";
+import { CENTER_INCLUDE } from "../constants/center.constants";
+import { centerErrors } from "../errors/center.errors";
 import type {
+  CenterDirectoryEntry,
+  CenterStatus,
+  CenterWithBusinessRule,
   CreateCenterInput,
   UpdateCenterInput,
 } from "../types/center.types";
-import bcrypt from "bcrypt";
+import { toCenterDirectoryEntry } from "../utils/centerDirectory.mapper";
+import { notifyCenterCreated } from "./centerNotifications";
+
+/**
+ * Only an ACTIVE center may log in. (Auth also checks the center's status, so
+ * this just keeps the mirrored User's `isActive` flag consistent with it.)
+ */
+const canLogIn = (status: CenterStatus) => status === "ACTIVE";
+
+/** The mirrored User fields that follow an edit of the center. */
+function toUserAccountUpdate(
+  changes: UpdateCenterInput,
+  passwordHash: string | undefined,
+): Prisma.UserUpdateManyMutationInput {
+  return {
+    ...(changes.centerName !== undefined && { name: changes.centerName }),
+    ...(changes.email !== undefined && { email: changes.email }),
+    ...(changes.mobileNumber !== undefined && {
+      phoneNumber: changes.mobileNumber,
+    }),
+    ...(passwordHash !== undefined && { passwordHash }),
+    ...(changes.status !== undefined && { isActive: canLogIn(changes.status) }),
+  };
+}
 
 class CenterService {
-  async createCenter(payload: CreateCenterInput, requestId?: string) {
+  /** Creates the center, its login account and (optionally) its business rule. */
+  async createCenter(
+    payload: CreateCenterInput,
+    requestId?: string,
+  ): Promise<CenterWithBusinessRule> {
+    if (!payload.password) {
+      throw new Error("A password is required to create a center.");
+    }
+
     const id = randomUUID();
     const displayCode = generateDisplayCode(id, "CENTER");
+    const passwordHash = await hashPassword(payload.password);
+    const { businessRule } = payload;
 
-    if (!payload.password) {
-      throw new Error("PASSWORD_REQUIRED");
-    }
-    const passwordHash = await bcrypt.hash(payload.password, 10);
-
-    // Create Center + a mirrored User row (same id) in a single transaction
-    // so the center can log in through the normal /auth/login flow.
-   const [center] = await prisma.$transaction(async (tx) => {
-  // Create User first
-  await tx.user.create({
-    data: {
-      id,
-      displayCode,
-      name: payload.centerName,
-      email: payload.email,
-      phoneNumber: payload.mobileNumber,
-      passwordHash,
-      role: "CENTER",
-    },
-  });
-
-  // Now create Center and connect User
-  const createdCenter = await tx.center.create({
-    data: {
-      id,
-
-      user: {
-        connect: {
-          id,
-        },
-      },
-
-      displayCode,
-      centerName: payload.centerName,
-      doctorName: payload.doctorName,
-      counsellorName: payload.counsellorName,
-      contactPerson: payload.contactPerson,
-      mobileNumber: payload.mobileNumber,
-      email: payload.email,
-      address: payload.address,
-      city: payload.city,
-      state: payload.state,
-
-      ...(payload.businessRule && {
-        businessRule: {
-          create: {
-            creditLimit: payload.businessRule.creditLimit,
-            tcs: payload.businessRule.tcs,
-            costPerDonor: payload.businessRule.costPerDonor,
-            costPerDonorDocument: payload.businessRule.costPerDonorDocument,
-            agreedPriceIncludesPolicy:
-              payload.businessRule.agreedPriceIncludesPolicy ?? false,
+    let center;
+    try {
+      center = await prisma.$transaction(async (tx) => {
+        // The User comes first: the Center points at it.
+        await tx.user.create({
+          data: {
+            id,
+            displayCode,
+            name: payload.centerName,
+            email: payload.email,
+            phoneNumber: payload.mobileNumber,
+            passwordHash,
+            role: "CENTER",
           },
-        },
-      }),
-    },
-    include: {
-      businessRule: true,
-    },
-  });
+        });
 
-  return [createdCenter];
-});
+        return tx.center.create({
+          data: {
+            id,
+            userId: id,
+            displayCode,
+            centerName: payload.centerName,
+            doctorName: payload.doctorName,
+            counsellorName: payload.counsellorName,
+            contactPerson: payload.contactPerson,
+            mobileNumber: payload.mobileNumber,
+            email: payload.email,
+            address: payload.address,
+            city: payload.city,
+            state: payload.state,
+            ...(businessRule && {
+              businessRule: {
+                create: {
+                  ...businessRule,
+                  agreedPriceIncludesPolicy:
+                    businessRule.agreedPriceIncludesPolicy ?? false,
+                },
+              },
+            }),
+          },
+          include: CENTER_INCLUDE,
+        });
+      });
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        throw centerErrors.contactAlreadyExists();
+      }
+      throw error;
+    }
 
     await logger.logSuccess({
       module: "CENTER",
       event: CENTER_EVENTS.CREATE_CENTER,
       message: "Center Created Successfully",
       requestId,
-      metadata: {
-        centerId: center.id,
-        displayCode: center.displayCode,
-      },
+      metadata: { centerId: center.id, displayCode: center.displayCode },
     });
 
-    void notificationService.notifyAdmin({
-      module: "CENTER",
-      event: CENTER_EVENTS.CREATE_CENTER,
-      title: "New Center Added",
-      message: `A new center "${center.centerName}" (${center.displayCode}) has been added.`,
-      requestId,
-      centerId: center.id,
-      metadata: {
-        centerId: center.id,
-        displayCode: center.displayCode,
-        centerName: center.centerName,
-        email: center.email,
-        mobileNumber: center.mobileNumber,
-        city: center.city,
-      },
-    });
-
-    void notificationService.notifyCenter({
-      module: "CENTER",
-      event: CENTER_EVENTS.CREATE_CENTER,
-      title: "Welcome to Matrata",
-      message: `Your center "${center.centerName}" (${center.displayCode}) has been registered successfully.`,
-      requestId,
-      centerId: center.id,
-      metadata: {
-        displayCode: center.displayCode,
-        centerName: center.centerName,
-        status: center.status,
-      },
-    });
+    notifyCenterCreated(center, requestId);
 
     return center;
   }
 
-  // CHANGED — was `orderBy: { createdAt: "desc" }` (newest first). The
-  // client wants the Admin /centers page sorted alphabetically by
-  // center name (A → Z) instead.
-  async getAllCenters() {
-    return prisma.center.findMany({
-      include: { businessRule: true },
+  /**
+   * Every center, A → Z by name.
+   * `forAdmin` = full records with pricing rules; otherwise the trimmed
+   * directory entries (see `CenterDirectoryEntry`).
+   */
+  async getAllCenters(forAdmin: true): Promise<CenterWithBusinessRule[]>;
+  async getAllCenters(forAdmin: false): Promise<CenterDirectoryEntry[]>;
+  async getAllCenters(
+    forAdmin: boolean,
+  ): Promise<CenterWithBusinessRule[] | CenterDirectoryEntry[]> {
+    const centers = await prisma.center.findMany({
+      include: CENTER_INCLUDE,
       orderBy: { centerName: "asc" },
     });
+
+    return forAdmin ? centers : centers.map(toCenterDirectoryEntry);
   }
 
-  async getCenterById(id: string) {
+  async getCenterById(id: string): Promise<CenterWithBusinessRule | null> {
     return prisma.center.findUnique({
       where: { id },
-      include: {
-        requests: true,
-        businessRule: true,
-      },
+      include: CENTER_INCLUDE,
     });
   }
 
@@ -149,91 +157,57 @@ class CenterService {
     id: string,
     payload: UpdateCenterInput,
     requestId?: string,
-  ) {
+  ): Promise<CenterWithBusinessRule> {
+    // The password and business rule are not columns of the Center itself.
     const { businessRule, password, ...centerData } = payload;
+    const passwordHash = password ? await hashPassword(password) : undefined;
 
-    const updateData: any = {
-      ...centerData,
-    };
-
-    let passwordHash: string | undefined;
-    if (password) {
-      passwordHash = await bcrypt.hash(password, 10);
-      updateData.passwordHash = passwordHash;
-    }
-
-    const center = await prisma.$transaction(async (tx) => {
-      const updatedCenter = await tx.center.update({
-        where: { id },
-        data: {
-          ...updateData,
-          ...(businessRule && {
-            businessRule: {
-              upsert: {
-                update: businessRule,
-                create: businessRule,
+    let center;
+    try {
+      center = await prisma.$transaction(async (tx) => {
+        const updated = await tx.center.update({
+          where: { id },
+          data: {
+            ...centerData,
+            ...(businessRule && {
+              businessRule: {
+                upsert: { update: businessRule, create: businessRule },
               },
-            },
-          }),
-        },
-        include: {
-          businessRule: true,
-        },
-      });
+            }),
+          },
+          include: CENTER_INCLUDE,
+        });
 
-      // Keep the mirrored User row in sync (name, email, phone, password).
-      await tx.user.updateMany({
-        where: { id },
-        data: {
-          ...(centerData.centerName !== undefined && {
-            name: centerData.centerName,
-          }),
-          ...(centerData.email !== undefined && { email: centerData.email }),
-          ...(centerData.mobileNumber !== undefined && {
-            phoneNumber: centerData.mobileNumber,
-          }),
-          ...(passwordHash !== undefined && { passwordHash }),
-          // NEW: if status changed via this endpoint, keep login access in sync.
-          // Only ACTIVE centers can log in; everything else is blocked.
-          ...(centerData.status !== undefined && {
-            isActive: centerData.status === "ACTIVE",
-          }),
-        },
-      });
+        // Keep the login account in step (name, email, phone, password, and
+        // whether the center may log in).
+        await tx.user.updateMany({
+          where: { id },
+          data: toUserAccountUpdate(centerData, passwordHash),
+        });
 
-      return updatedCenter;
-    });
+        return updated;
+      });
+    } catch (error) {
+      throw this.translateWriteError(error);
+    }
 
     await logger.logAudit({
       module: "CENTER",
       event: CENTER_EVENTS.UPDATE_CENTER,
       message: "Center Updated",
       requestId,
-      metadata: {
-        centerId: center.id,
-      },
+      metadata: { centerId: center.id },
     });
 
     return center;
   }
 
-  async approveCenter(id: string, requestId?: string) {
-    const center = await prisma.$transaction(async (tx) => {
-      const updatedCenter = await tx.center.update({
-        where: { id },
-        data: { status: "ACTIVE" },
-        include: { businessRule: true },
-      });
-
-      // Reactivate the mirrored User account too, in case it was
-      // deactivated when the center was rejected/suspended.
-      await tx.user.updateMany({
-        where: { id },
-        data: { isActive: true },
-      });
-
-      return updatedCenter;
-    });
+  /** Approves a center: it becomes ACTIVE and can log in. */
+  async approveCenter(
+    id: string,
+    requestId?: string,
+  ): Promise<CenterWithBusinessRule> {
+    const center = await this.setStatus(id, "ACTIVE");
 
     await logger.logAudit({
       module: "CENTER",
@@ -246,22 +220,12 @@ class CenterService {
     return center;
   }
 
-  async rejectCenter(id: string, requestId?: string) {
-    const center = await prisma.$transaction(async (tx) => {
-      const updatedCenter = await tx.center.update({
-        where: { id },
-        data: { status: "SUSPENDED" },
-        include: { businessRule: true },
-      });
-
-      // Block login on the mirrored User account while suspended.
-      await tx.user.updateMany({
-        where: { id },
-        data: { isActive: false },
-      });
-
-      return updatedCenter;
-    });
+  /** Rejects a center: it is SUSPENDED and its login is blocked. */
+  async rejectCenter(
+    id: string,
+    requestId?: string,
+  ): Promise<CenterWithBusinessRule> {
+    const center = await this.setStatus(id, "SUSPENDED");
 
     await logger.logAudit({
       module: "CENTER",
@@ -274,17 +238,24 @@ class CenterService {
     return center;
   }
 
-  async deleteCenter(id: string, requestId?: string) {
-    const center = await prisma.$transaction(async (tx) => {
-      const deletedCenter = await tx.center.delete({
-        where: { id },
+  /**
+   * Deletes the center and its login account. A center that already has
+   * donor requests / documents can't be deleted (they must keep pointing at
+   * it) — set it to INACTIVE instead.
+   */
+  async deleteCenter(id: string, requestId?: string): Promise<void> {
+    let center;
+    try {
+      center = await prisma.$transaction(async (tx) => {
+        const deleted = await tx.center.delete({ where: { id } });
+        // Removes the mirrored User too (cascades to its RefreshTokens).
+        await tx.user.deleteMany({ where: { id } });
+        return deleted;
       });
-
-      // Clean up the mirrored User row too (cascades to RefreshToken).
-      await tx.user.deleteMany({ where: { id } });
-
-      return deletedCenter;
-    });
+    } catch (error) {
+      if (isForeignKeyConstraintError(error)) throw centerErrors.centerInUse();
+      throw this.translateWriteError(error);
+    }
 
     await logger.logAudit({
       module: "CENTER",
@@ -293,8 +264,38 @@ class CenterService {
       requestId,
       metadata: { centerId: center.id },
     });
+  }
 
-    return center;
+  // ───────────────────────────── private helpers ─────────────────────────────
+
+  /** Changes the status and the login flag of the mirrored User together. */
+  private async setStatus(
+    id: string,
+    status: CenterStatus,
+  ): Promise<CenterWithBusinessRule> {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        const updated = await tx.center.update({
+          where: { id },
+          data: { status },
+          include: CENTER_INCLUDE,
+        });
+        await tx.user.updateMany({
+          where: { id },
+          data: { isActive: canLogIn(status) },
+        });
+        return updated;
+      });
+    } catch (error) {
+      throw this.translateWriteError(error);
+    }
+  }
+
+  /** Prisma "missing row" / "duplicate" errors -> the right HTTP error. */
+  private translateWriteError(error: unknown): unknown {
+    if (isRecordNotFoundError(error)) return centerErrors.centerNotFound();
+    if (isUniqueConstraintError(error)) return centerErrors.contactAlreadyExists();
+    return error;
   }
 }
 

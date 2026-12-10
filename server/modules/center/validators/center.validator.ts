@@ -1,44 +1,45 @@
-//server/modules/center/validators/center.validator.ts
+// server/modules/center/validators/center.validator.ts
 import { z } from "zod";
+import { CENTER_STATUSES } from "../constants/center.constants";
+
+/** "" (or only spaces) means "not provided". */
+const blankToUndefined = (value: string | undefined) =>
+  value === "" ? undefined : value;
 
 const optionalString = z
   .string()
+  .trim()
   .optional()
-  .transform((val) => (val?.trim() === "" ? undefined : val));
+  .transform(blankToUndefined);
 
 const optionalMobile = z
   .string()
+  .trim()
   .optional()
-  .transform((val) => (val?.trim() === "" ? undefined : val))
-  .refine((val) => val === undefined || /^\d{10}$/.test(val), {
+  .transform(blankToUndefined)
+  .refine((value) => value === undefined || /^\d{10}$/.test(value), {
     message: "Must be a valid 10-digit mobile number",
   });
 
 const optionalEmail = z
   .string()
+  .trim()
   .optional()
-  .transform((val) => (val?.trim() === "" ? undefined : val))
+  .transform(blankToUndefined)
   .refine(
-    (val) => val === undefined || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val),
+    (value) => value === undefined || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
     { message: "Must be a valid email address" },
   );
 
+// Pricing and credit rules for the center.
 const businessRuleSchema = z.object({
   creditLimit: z.number().nonnegative().optional(),
   tcs: z.number().min(0).max(100).optional(),
   costPerDonor: z.number().optional(),
   costPerDonorDocument: z.number().optional(),
-  // NEW — boolean flag, defaults to false if not sent
+  // Defaults to false when not sent.
   agreedPriceIncludesPolicy: z.boolean().optional(),
 });
-
-// NEW: allowed center status values
-const centerStatusEnum = z.enum([
-  "PENDING",
-  "ACTIVE",
-  "INACTIVE",
-  "SUSPENDED",
-]);
 
 export const createCenterSchema = z.object({
   centerName: z
@@ -57,9 +58,9 @@ export const createCenterSchema = z.object({
   businessRule: businessRuleSchema.optional(),
 });
 
-
+// Every field optional; `status` can be changed here as well.
 export const updateCenterSchema = createCenterSchema.partial().extend({
-  status: centerStatusEnum.optional(),
+  status: z.enum(CENTER_STATUSES).optional(),
 });
 
 export type CreateCenterRequest = z.infer<typeof createCenterSchema>;

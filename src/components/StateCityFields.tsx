@@ -29,6 +29,8 @@ interface StateCityFieldsProps<T extends StateCityForm> {
   selectedState: string;
   setValue: UseFormSetValue<T>;
   clearErrors: UseFormClearErrors<T>;
+  /** Whether a state and a city must be chosen. Defaults to true. */
+  required?: boolean;
 }
 
 /** State and City dropdowns. The city list depends on the chosen state. */
@@ -38,6 +40,7 @@ export function StateCityFields<T extends StateCityForm>({
   selectedState,
   setValue,
   clearErrors,
+  required = true,
 }: StateCityFieldsProps<T>) {
   const stateField = "state" as Path<T>;
   const cityField = "city" as Path<T>;
@@ -46,11 +49,19 @@ export function StateCityFields<T extends StateCityForm>({
 
   return (
     <>
-      <FormField label="State" error={fieldErrors.state?.message as string | undefined} required>
+      <FormField
+        label="State"
+        error={fieldErrors.state?.message as string | undefined}
+        required={required}
+      >
         <Controller
           name={stateField}
           control={control}
-          rules={{ validate: (value: string) => !!value || "State is required" }}
+          rules={
+            required
+              ? { validate: (value: string) => !!value || "State is required" }
+              : undefined
+          }
           render={({ field }) => (
             <Select
               value={field.value}
@@ -81,11 +92,19 @@ export function StateCityFields<T extends StateCityForm>({
         />
       </FormField>
 
-      <FormField label="City" error={fieldErrors.city?.message as string | undefined} required>
+      <FormField
+        label="City"
+        error={fieldErrors.city?.message as string | undefined}
+        required={required}
+      >
         <Controller
           name={cityField}
           control={control}
-          rules={{ validate: (value: string) => !!value || "City is required" }}
+          rules={
+            required
+              ? { validate: (value: string) => !!value || "City is required" }
+              : undefined
+          }
           render={({ field }) => (
             <Select
               value={field.value}

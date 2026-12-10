@@ -1,143 +1,100 @@
-//server/modules/center/controllers/center.controller.ts
+// server/modules/center/controllers/center.controller.ts
+//
+// Thin HTTP layer: validate the request, call the service, send the response.
+// There is no try/catch on purpose — Express 5 forwards anything thrown
+// (validation errors, `centerErrors.*`, unexpected errors) to the global
+// `errorHandler`, which builds the error response.
 import type { Request, Response } from "express";
-import { ZodError } from "zod";
+import { routeParam } from "../../../shared/utils/requestParams";
+import { centerErrors } from "../errors/center.errors";
+import { centerService } from "../services/center.service";
 import {
   createCenterSchema,
   updateCenterSchema,
 } from "../validators/center.validator";
-import { centerService } from "../services/center.service";
 
 class CenterController {
   async createCenter(req: Request, res: Response) {
-    try {
-      const payload = createCenterSchema.parse(req.body);
-      const center = await centerService.createCenter(payload, req.requestId);
-      return res.status(201).json({
-        success: true,
-        message: "Center created successfully.",
-        data: center,
-      });
-    } catch (error: any) {
-      if (error instanceof ZodError) {
-        return res.status(400).json({
-          success: false,
-          message: "Validation failed.",
-          errors: error.issues,
-        });
-      }
-      console.error("[createCenter ERROR]", error);
-      return res.status(500).json({ success: false, message: error.message });
-    }
+    const payload = createCenterSchema.parse(req.body);
+    const center = await centerService.createCenter(payload, req.requestId);
+
+    return res.status(201).json({
+      success: true,
+      message: "Center created successfully.",
+      data: center,
+    });
   }
 
-  async getAllCenters(_req: Request, res: Response) {
-    try {
-      const centers = await centerService.getAllCenters();
-      return res.status(200).json({
-        success: true,
-        count: centers.length,
-        data: centers,
-      });
-    } catch (error: any) {
-      console.error("[getAllCenters ERROR]", error);
-      return res.status(500).json({ success: false, message: error.message });
-    }
+  /**
+   * ADMIN gets full records (with pricing rules). Agents and Centers use the
+   * list only to pick a center in the donor forms, so they get the trimmed
+   * directory entries.
+   */
+  async getAllCenters(req: Request, res: Response) {
+    const centers =
+      req.user?.role === "ADMIN"
+        ? await centerService.getAllCenters(true)
+        : await centerService.getAllCenters(false);
+
+    return res
+      .status(200)
+      .json({ success: true, count: centers.length, data: centers });
   }
 
   async getCenterById(req: Request, res: Response) {
-    try {
-      const centerId = Array.isArray(req.params.id)
-        ? req.params.id[0]
-        : req.params.id;
-      const center = await centerService.getCenterById(centerId);
-      if (!center) {
-        return res
-          .status(404)
-          .json({ success: false, message: "Center not found." });
-      }
-      return res.status(200).json({ success: true, data: center });
-    } catch (error: any) {
-      console.error("[getCenterById ERROR]", error);
-      return res.status(500).json({ success: false, message: error.message });
-    }
+    const center = await centerService.getCenterById(routeParam(req.params.id));
+    if (!center) throw centerErrors.centerNotFound();
+
+    return res.status(200).json({ success: true, data: center });
   }
 
   async updateCenter(req: Request, res: Response) {
-    try {
-      const centerId = Array.isArray(req.params.id)
-        ? req.params.id[0]
-        : req.params.id;
-      const payload = updateCenterSchema.parse(req.body);
-      const center = await centerService.updateCenter(
-        centerId,
-        payload,
-        req.requestId,
-      );
-      return res.status(200).json({
-        success: true,
-        message: "Center updated successfully.",
-        data: center,
-      });
-    } catch (error: any) {
-      if (error instanceof ZodError) {
-        return res.status(400).json({
-          success: false,
-          message: "Validation failed.",
-          errors: error.issues,
-        });
-      }
-      console.error("[updateCenter ERROR]", error);
-      return res.status(500).json({ success: false, message: error.message });
-    }
+    const payload = updateCenterSchema.parse(req.body);
+    const center = await centerService.updateCenter(
+      routeParam(req.params.id),
+      payload,
+      req.requestId,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Center updated successfully.",
+      data: center,
+    });
   }
 
   async approveCenter(req: Request, res: Response) {
-    try {
-      const centerId = Array.isArray(req.params.id)
-        ? req.params.id[0]
-        : req.params.id;
-      const center = await centerService.approveCenter(centerId, req.requestId);
-      return res.status(200).json({
-        success: true,
-        message: "Center approved successfully.",
-        data: center,
-      });
-    } catch (error: any) {
-      console.error("[approveCenter ERROR]", error);
-      return res.status(500).json({ success: false, message: error.message });
-    }
+    const center = await centerService.approveCenter(
+      routeParam(req.params.id),
+      req.requestId,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Center approved successfully.",
+      data: center,
+    });
   }
 
   async rejectCenter(req: Request, res: Response) {
-    try {
-      const centerId = Array.isArray(req.params.id)
-        ? req.params.id[0]
-        : req.params.id;
-      const center = await centerService.rejectCenter(centerId, req.requestId);
-      return res.status(200).json({
-        success: true,
-        message: "Center rejected successfully.",
-        data: center,
-      });
-    } catch (error: any) {
-      console.error("[rejectCenter ERROR]", error);
-      return res.status(500).json({ success: false, message: error.message });
-    }
+    const center = await centerService.rejectCenter(
+      routeParam(req.params.id),
+      req.requestId,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Center rejected successfully.",
+      data: center,
+    });
   }
 
   async deleteCenter(req: Request, res: Response) {
-    try {
-      const centerId = Array.isArray(req.params.id)
-        ? req.params.id[0]
-        : req.params.id;
-      await centerService.deleteCenter(centerId, req.requestId);
-      return res
-        .status(200)
-        .json({ success: true, message: "Center deleted successfully." });
-    } catch (error: any) {
-      console.error("[deleteCenter ERROR]", error);
-      return res.status(500).json({ success: false, message: error.message });
-    }
+    await centerService.deleteCenter(routeParam(req.params.id), req.requestId);
+
+    return res
+      .status(200)
+      .json({ success: true, message: "Center deleted successfully." });
   }
 }
 
